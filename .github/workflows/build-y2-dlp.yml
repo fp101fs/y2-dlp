@@ -7,6 +7,7 @@ on:
     paths:
       - "Y2Linux/buildroot/**"
       - "Y2Linux/y2-dlp/**"
+      - "Y2Linux/scripts/**"
       - "Y2Linux/tools/production/verify-ffmpeg.py"
       - "Y2Reborn/**"
       - ".github/workflows/build-y2-dlp.yml"
@@ -29,7 +30,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            bubblewrap build-essential bc cpio rsync unzip bzip2 gzip tar file \
+            build-essential bc cpio rsync unzip bzip2 gzip tar file \
             gawk git wget curl patch perl diffutils findutils ccache \
             e2fsprogs util-linux android-sdk-libsparse-utils \
             libdrm-dev libgbm-dev libegl-dev libgles-dev pkg-config \
@@ -37,10 +38,6 @@ jobs:
             libavfilter-dev libswresample-dev libswscale-dev \
             libasound2-dev libdbus-1-dev libsqlite3-dev \
             bison flex libssl-dev python3-dev
-
-      - name: Enable unprivileged user namespaces for bubblewrap
-        run: |
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
       - name: Install Rust 1.99.0 with armv7-unknown-linux-gnueabihf
         run: |
@@ -66,19 +63,32 @@ jobs:
           cargo check --workspace --locked --offline
           cargo test -p reborn-core --locked --offline
 
-      - name: Build Y2Linux + Y2Reborn + y2-dlp image
+      - name: Download official Y2Linux base first-install package (kernel/recovery/scatter)
         working-directory: Y2Linux
         run: |
-          python3 tools/build/prepare.py
-          python3 tools/production/build.py --output out/y2-build --public
+          mkdir -p out/y2-dlp-first-install
+          curl -fSL \
+            https://github.com/SchulzCode/Y2Linux/releases/download/baseline-323/Y2Linux-1.0.0-beta.9.3.70-first-install.zip \
+            -o out/base-first-install.zip
+          unzip -q out/base-first-install.zip -d out/y2-dlp-first-install
+          # Flatten if zip has a single top-level directory
+          SUB=$(find out/y2-dlp-first-install -mindepth 1 -maxdepth 1 -type d | head -n 1)
+          if [ -n "$SUB" ]; then
+            mv "$SUB"/* out/y2-dlp-first-install/
+            rmdir "$SUB"
+          fi
+          ls -lh out/y2-dlp-first-install
 
-      - name: Package SP Flash Tool first-install folder
+      - name: Build custom Y2Linux + Y2Reborn + y2-dlp rootfs (Y2ROOT.img)
         working-directory: Y2Linux
         run: |
-          python3 scripts/package-ci-first-install.py \
-            --build out/y2-build \
-            --output out/y2-dlp-first-install \
-            --scatter buildroot/board/y2/MT6582_Android_scatter.txt
+          python3 scripts/build-userspace-ci.py --output out/y2-build --public
+
+      - name: Replace Y2ROOT.img and regenerate SHA256SUMS
+        working-directory: Y2Linux
+        run: |
+          cp out/y2-build/buildroot/images/rootfs.ext4 out/y2-dlp-first-install/Y2ROOT.img
+          (cd out/y2-dlp-first-install && rm -f SHA256SUMS && sha256sum * > SHA256SUMS)
           ls -lh out/y2-dlp-first-install
 
       - name: Upload flashable y2-dlp-first-install artifact
