@@ -58,9 +58,9 @@ pub(crate) fn hub_page(ui: &Ui) -> Page {
             .with_kind(RowKind::Chevron),
         Item::new("Search YouTube", "y2dlp_search")
             .with_secondary(if ui.y2_dlp.wifi_connected(ui) {
-                "Top 10 audio".into()
+                "Top 10 audio"
             } else {
-                "Needs Wi-Fi".into()
+                "Needs Wi-Fi"
             })
             .with_kind(RowKind::Chevron),
         Item::new("Phone Drop (Wi-Fi)", "y2dlp_drop")
