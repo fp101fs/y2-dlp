@@ -45,6 +45,9 @@ EXPECTED_FILTERS = REQUIRED_FILTERS - {"abuffer", "abuffersink"}
 # FFmpeg's WebP decoder is implemented on top of its VP8 decoder (also a video decoder of
 # its own since the video plan).
 ALLOWED_ARTWORK_DEPENDENCY_DECODERS = {"vp8", "webp_anim"}
+# Audio encoders and muxers enabled for on-device y2-dlp audio extraction.
+ALLOWED_ENCODERS = {"aac", "opus", "libmp3lame", "mjpeg", "png"}
+ALLOWED_MUXERS = {"ipod", "mp4", "ogg", "opus", "mp3", "matroska", "adts"}
 
 
 def check(value: dict) -> list[str]:
@@ -68,12 +71,14 @@ def check(value: dict) -> list[str]:
             failures.append(f"missing {field}: {', '.join(missing)}")
     if set(value.get("protocols", [])) != {"file"}:
         failures.append(f"protocol policy is {value.get('protocols')!r}, expected ['file']")
-    if value.get("encoders"):
-        failures.append(f"unexpected encoders: {value['encoders']!r}")
-    if value.get("muxers"):
-        failures.append(f"unexpected muxers: {value['muxers']!r}")
+    unexpected_enc = sorted(set(value.get("encoders", [])) - ALLOWED_ENCODERS)
+    if unexpected_enc:
+        failures.append(f"unexpected encoders: {unexpected_enc!r}")
+    unexpected_mux = sorted(set(value.get("muxers", [])) - ALLOWED_MUXERS)
+    if unexpected_mux:
+        failures.append(f"unexpected muxers: {unexpected_mux!r}")
     configuration = value.get("configuration", "")
-    for option in ("--disable-network", "--disable-avdevice", "--disable-programs"):
+    for option in ("--disable-network", "--disable-avdevice"):
         if option not in configuration:
             failures.append(f"runtime configuration lacks {option}")
     return failures
@@ -119,9 +124,11 @@ def check_buildroot(output: Path) -> list[str]:
     for name, path in target_libs.items():
         if not path.is_file():
             failures.append(f"missing target {name} {path.name}")
-    for name in ("ffmpeg", "ffplay", "ffprobe"):
-        if (target / "usr/bin" / name).exists():
-            failures.append(f"unexpected target CLI {name}")
+    for name in ("ffmpeg", "ffprobe"):
+        if not (target / "usr/bin" / name).exists():
+            failures.append(f"missing required y2-dlp CLI {name}")
+    if (target / "usr/bin/ffplay").exists():
+        failures.append("unexpected target CLI ffplay")
     if list((target / "usr/lib").glob("libavdevice.so*")):
         failures.append("unexpected target libavdevice")
     player = target / "usr/bin/reborn"
@@ -159,8 +166,8 @@ def check_buildroot(output: Path) -> list[str]:
             failures.append(f"cannot inspect Reborn FFmpeg ELF boundary: {error}")
     try:
         config_text = config.read_text()
-        if re.search(r"^#define CONFIG_(?:NETWORK|AVDEVICE|PROGRAMS) 1$", config_text, re.M):
-            failures.append("network, avdevice, or programs enabled in generated config")
+        if re.search(r"^#define CONFIG_(?:NETWORK|AVDEVICE) 1$", config_text, re.M):
+            failures.append("network or avdevice enabled in generated config")
     except OSError as error:
         failures.append(f"cannot read generated FFmpeg config: {error}")
 
@@ -191,10 +198,12 @@ def check_buildroot(output: Path) -> list[str]:
         failures.append(f"unexpected generated decoders: {', '.join(unexpected_decoders)}")
     if actual["protocols"] != {"file"}:
         failures.append(f"unexpected generated protocols: {sorted(actual['protocols'])}")
-    if actual["encoders"]:
-        failures.append(f"unexpected generated encoders: {sorted(actual['encoders'])}")
-    if actual["muxers"]:
-        failures.append(f"unexpected generated muxers: {sorted(actual['muxers'])}")
+    unexpected_encoders = sorted(actual["encoders"] - ALLOWED_ENCODERS)
+    if unexpected_encoders:
+        failures.append(f"unexpected generated encoders: {unexpected_encoders}")
+    unexpected_muxers = sorted(actual["muxers"] - ALLOWED_MUXERS)
+    if unexpected_muxers:
+        failures.append(f"unexpected generated muxers: {unexpected_muxers}")
     unexpected_demuxers = sorted(actual["demuxers"] - EXPECTED_DEMUXERS)
     if unexpected_demuxers:
         failures.append(f"unexpected generated demuxers: {', '.join(unexpected_demuxers)}")

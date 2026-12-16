@@ -1,0 +1,87 @@
+name: Build Y2Linux + y2-dlp Image
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "Y2Linux/buildroot/**"
+      - "Y2Linux/y2-dlp/**"
+      - "Y2Linux/tools/production/verify-ffmpeg.py"
+      - "Y2Reborn/**"
+      - ".github/workflows/build-y2-dlp.yml"
+
+jobs:
+  build-y2-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space on runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h
+
+      - name: Install Buildroot & Y2Linux host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bubblewrap build-essential bc cpio rsync unzip bzip2 gzip tar file \
+            gawk git wget curl patch perl diffutils findutils ccache \
+            e2fsprogs util-linux android-sdk-libsparse-utils \
+            libdrm-dev pkg-config libavcodec-dev libavformat-dev libavutil-dev \
+            libavfilter-dev libswresample-dev libswscale-dev \
+            libasound2-dev libdbus-1-dev libsqlite3-dev \
+            bison flex libssl-dev python3-dev
+
+      - name: Enable unprivileged user namespaces for bubblewrap
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Install Rust 1.99.0 with armv7-unknown-linux-gnueabihf
+        run: |
+          rustup toolchain install 1.99.0 --profile minimal \
+            --target armv7-unknown-linux-gnueabihf -c rustfmt -c clippy
+          rustup default 1.99.0
+
+      - name: Run y2-dlp Python unit tests
+        run: |
+          python3 -m unittest discover -s Y2Linux/y2-dlp/tests -v
+
+      - name: Initialize nested git metadata for Y2Linux build.py
+        run: |
+          git config --global user.name "y2-dlp-ci"
+          git config --global user.email "y2-dlp-ci@local"
+          for dir in Y2Linux Y2Reborn; do
+            (cd "$dir" && git init -q -b main && git add -A && git commit -q -m "ci snapshot")
+          done
+
+      - name: Run Y2Reborn Rust core & UI workspace check
+        working-directory: Y2Reborn
+        run: |
+          cargo check --workspace --locked --offline
+          cargo test -p reborn-core --locked --offline
+
+      - name: Build Y2Linux + Y2Reborn + y2-dlp image
+        working-directory: Y2Linux
+        run: |
+          python3 tools/production/build.py --output out/y2-build --public
+
+      - name: Package SP Flash Tool first-install folder
+        working-directory: Y2Linux
+        run: |
+          python3 scripts/package-ci-first-install.py \
+            --build out/y2-build \
+            --output out/y2-dlp-first-install \
+            --scatter buildroot/board/y2/MT6582_Android_scatter.txt
+          ls -lh out/y2-dlp-first-install
+
+      - name: Upload flashable y2-dlp-first-install artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: y2-dlp-first-install
+          path: Y2Linux/out/y2-dlp-first-install
+          retention-days: 30
