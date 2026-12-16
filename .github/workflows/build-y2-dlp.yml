@@ -15,7 +15,7 @@ on:
 jobs:
   build-y2-image:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
 
     steps:
       - name: Checkout repository
@@ -57,11 +57,10 @@ jobs:
             (cd "$dir" && git init -q -b main && git add -A && git commit -q -m "ci snapshot")
           done
 
-      - name: Run Y2Reborn Rust core & UI workspace check
-        working-directory: Y2Reborn
+      - name: Run Y2Reborn & y2-platform Rust workspace check
         run: |
-          cargo check --workspace --locked --offline
-          cargo test -p reborn-core --locked --offline
+          (cd Y2Reborn && cargo check --workspace --locked --offline && cargo test -p reborn-core --locked --offline)
+          (cd Y2Linux/platform && cargo check --workspace --locked --offline)
 
       - name: Download official Y2Linux base first-install package (kernel/recovery/scatter)
         working-directory: Y2Linux
@@ -88,6 +87,7 @@ jobs:
           key: y2-dlp-br-${{ hashFiles('Y2Linux/buildroot/configs/y2_production_defconfig', 'Y2Linux/buildroot/inputs.lock.json') }}
           restore-keys: |
             y2-dlp-br-
+          save-always: true
 
       - name: Prepare Linux 6.18.56 UAPI headers (for y2-mtp openat2/unistd-eabi)
         working-directory: Y2Linux

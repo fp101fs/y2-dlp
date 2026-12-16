@@ -71,8 +71,16 @@ def main() -> int:
     def run(argv: list[str], log: str) -> None:
         print(f"=== {log} ===", flush=True)
         with (out / log).open("a") as f:
-            proc = subprocess.run(argv, cwd=PROJECT, env=env, stdout=f, stderr=subprocess.STDOUT)
-        if proc.returncode != 0:
+            proc = subprocess.Popen(
+                argv, cwd=PROJECT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+            )
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                f.write(line)
+                if line.startswith(">>> "):
+                    print(line, end="", flush=True)
+            rc = proc.wait()
+        if rc != 0:
             lines = (out / log).read_text(errors="replace").splitlines()
             print(f"--- First make error context in {log} ---", file=sys.stderr, flush=True)
             for idx, line in enumerate(lines):
@@ -85,7 +93,7 @@ def main() -> int:
                         break
             print(f"--- Tail of {log} ---", file=sys.stderr, flush=True)
             print("\n".join(lines[-40:]), file=sys.stderr, flush=True)
-            raise SystemExit(f"{log} failed with exit code {proc.returncode}")
+            raise SystemExit(f"{log} failed with exit code {rc}")
 
     build_userspace(PROJECT, out, source, run, public=args.public)
     rootfs = out / "buildroot/images/rootfs.ext4"
