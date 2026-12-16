@@ -89,6 +89,25 @@ jobs:
           restore-keys: |
             y2-dlp-br-
 
+      - name: Prepare Linux 6.18.56 UAPI headers (for y2-mtp openat2/unistd-eabi)
+        working-directory: Y2Linux
+        run: |
+          mkdir -p .cache/sources out/y2-build/kernel
+          if [ ! -f .cache/sources/linux-6.18/include/uapi/linux/openat2.h ]; then
+            curl -fSL \
+              https://github.com/SchulzCode/Y2Linux/releases/download/baseline-323/linux-6.18.56.tar.xz \
+              -o .cache/sources/linux-6.18.56.tar.xz
+            tar -xf .cache/sources/linux-6.18.56.tar.xz -C .cache/sources
+            mv .cache/sources/linux-6.18.56 .cache/sources/linux-6.18
+            rm -f .cache/sources/linux-6.18.56.tar.xz
+          fi
+          mkdir -p out/y2-build/kernel/arch/arm/include/generated/uapi/asm
+          sh .cache/sources/linux-6.18/scripts/syscallhdr.sh --abis common,eabi \
+            .cache/sources/linux-6.18/arch/arm/tools/syscall.tbl \
+            out/y2-build/kernel/arch/arm/include/generated/uapi/asm/unistd-eabi.h
+          ls -lh .cache/sources/linux-6.18/include/uapi/linux/openat2.h \
+            out/y2-build/kernel/arch/arm/include/generated/uapi/asm/unistd-eabi.h
+
       - name: Build custom Y2Linux + Y2Reborn + y2-dlp rootfs (Y2ROOT.img)
         working-directory: Y2Linux
         run: |
