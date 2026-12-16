@@ -78,8 +78,8 @@ jobs:
           fi
           ls -lh out/y2-dlp-first-install
 
-      - name: Cache Buildroot downloads & ccache
-        uses: actions/cache@v4
+      - name: Restore Buildroot downloads & ccache
+        uses: actions/cache/restore@v4
         with:
           path: |
             Y2Linux/.cache/buildroot-dl
@@ -87,7 +87,6 @@ jobs:
           key: y2-dlp-br-${{ hashFiles('Y2Linux/buildroot/configs/y2_production_defconfig', 'Y2Linux/buildroot/inputs.lock.json') }}
           restore-keys: |
             y2-dlp-br-
-          save-always: true
 
       - name: Prepare Linux 6.18.56 UAPI headers (for y2-mtp openat2/unistd-eabi)
         working-directory: Y2Linux
@@ -115,6 +114,15 @@ jobs:
           debugfs -R "dump /usr/sbin/y2-observer out/y2-build/y2-observer" out/y2-dlp-first-install/Y2ROOT.img
           chmod 0755 out/y2-build/y2-observer
           python3 scripts/build-userspace-ci.py --output out/y2-build --public
+
+      - name: Save Buildroot downloads & ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            Y2Linux/.cache/buildroot-dl
+            Y2Linux/.cache/ccache
+          key: y2-dlp-br-${{ hashFiles('Y2Linux/buildroot/configs/y2_production_defconfig', 'Y2Linux/buildroot/inputs.lock.json') }}-${{ github.run_id }}
 
       - name: Upload Buildroot logs on failure
         if: failure()

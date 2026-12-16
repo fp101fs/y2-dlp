@@ -250,8 +250,8 @@ ifeq ($(BR2_PACKAGE_LIBOPENAPTX),y)
 $(error Y2 codec profile requires libfreeaptx, not libopenaptx)
 endif
 BLUEZ_ALSA_DEPENDENCIES += fdk-aac libldac
-BLUEZ_ALSA_CONF_OPTS := $(filter-out --disable-aac --disable-aptx --disable-aptx-hd --disable-ldac,$(BLUEZ_ALSA_CONF_OPTS))
-BLUEZ_ALSA_CONF_OPTS += --enable-aac --enable-ldac
+BLUEZ_ALSA_CONF_OPTS := $(filter-out --disable-aac --disable-aptx --disable-aptx-hd --disable-ldac --enable-mp3lame --enable-mpg123,$(BLUEZ_ALSA_CONF_OPTS))
+BLUEZ_ALSA_CONF_OPTS += --enable-aac --enable-ldac --disable-mp3lame --disable-mpg123
 ifeq ($(BR2_PACKAGE_Y2_CODEC_APTX),y)
 BLUEZ_ALSA_DEPENDENCIES += libfreeaptx
 BLUEZ_ALSA_CONF_OPTS += --with-libfreeaptx --enable-aptx --enable-aptx-hd
