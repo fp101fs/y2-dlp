@@ -47,7 +47,7 @@ EXPECTED_FILTERS = REQUIRED_FILTERS - {"abuffer", "abuffersink"}
 ALLOWED_ARTWORK_DEPENDENCY_DECODERS = {"vp8", "webp_anim"}
 # Audio encoders and muxers enabled for on-device y2-dlp audio extraction.
 ALLOWED_ENCODERS = {"aac", "opus", "libmp3lame", "mjpeg", "png"}
-ALLOWED_MUXERS = {"ipod", "mp4", "ogg", "opus", "mp3", "matroska", "adts"}
+ALLOWED_MUXERS = {"ipod", "mp4", "mov", "ogg", "opus", "mp3", "matroska", "adts"}
 
 
 def check(value: dict) -> list[str]:
