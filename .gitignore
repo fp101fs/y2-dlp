@@ -1,8 +1,9 @@
 # Local stock ROM dump (proprietary & >500 MB)
 rom_y2_extracted/
 
-# Build & cache artifacts
-**/target/
+# Build & cache artifacts (never ignore vendor/*/src/target/)
+Y2Reborn/target/
+Y2Linux/platform/target/
 **/__pycache__/
 *.pyc
 .DS_Store
