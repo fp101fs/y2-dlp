@@ -32,7 +32,8 @@ jobs:
             bubblewrap build-essential bc cpio rsync unzip bzip2 gzip tar file \
             gawk git wget curl patch perl diffutils findutils ccache \
             e2fsprogs util-linux android-sdk-libsparse-utils \
-            libdrm-dev pkg-config libavcodec-dev libavformat-dev libavutil-dev \
+            libdrm-dev libgbm-dev libegl-dev libgles-dev pkg-config \
+            libavcodec-dev libavformat-dev libavutil-dev \
             libavfilter-dev libswresample-dev libswscale-dev \
             libasound2-dev libdbus-1-dev libsqlite3-dev \
             bison flex libssl-dev python3-dev
