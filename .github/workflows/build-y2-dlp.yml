@@ -136,7 +136,7 @@ jobs:
         working-directory: Y2Linux
         run: |
           cp out/y2-build/buildroot/images/rootfs.ext4 out/y2-dlp-first-install/Y2ROOT.img
-          (cd out/y2-dlp-first-install && rm -f SHA256SUMS && sha256sum * > SHA256SUMS)
+          (cd out/y2-dlp-first-install && rm -f SHA256SUMS && find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%P\n' | sort | xargs sha256sum > SHA256SUMS)
           ls -lh out/y2-dlp-first-install
 
       - name: Upload flashable y2-dlp-first-install artifact
