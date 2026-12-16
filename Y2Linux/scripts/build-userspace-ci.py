@@ -73,8 +73,18 @@ def main() -> int:
         with (out / log).open("a") as f:
             proc = subprocess.run(argv, cwd=PROJECT, env=env, stdout=f, stderr=subprocess.STDOUT)
         if proc.returncode != 0:
-            tail = (out / log).read_text(errors="replace").splitlines()[-80:]
-            print("\n".join(tail), file=sys.stderr, flush=True)
+            lines = (out / log).read_text(errors="replace").splitlines()
+            print(f"--- First make error context in {log} ---", file=sys.stderr, flush=True)
+            for idx, line in enumerate(lines):
+                if "*** [" in line or "ERROR:" in line or "error:" in line.lower():
+                    start = max(0, idx - 25)
+                    end = min(len(lines), idx + 10)
+                    print("\n".join(lines[start:end]), file=sys.stderr, flush=True)
+                    print("---", file=sys.stderr, flush=True)
+                    if "*** [" in line:
+                        break
+            print(f"--- Tail of {log} ---", file=sys.stderr, flush=True)
+            print("\n".join(lines[-40:]), file=sys.stderr, flush=True)
             raise SystemExit(f"{log} failed with exit code {proc.returncode}")
 
     build_userspace(PROJECT, out, source, run, public=args.public)
