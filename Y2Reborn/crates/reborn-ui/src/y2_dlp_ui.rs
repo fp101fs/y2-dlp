@@ -1,0 +1,279 @@
+//! UI state, page builders, and action handlers for the on-device `y2-dlp` screens.
+use crate::{keyboard, pages::Page, Item, RowKind, Ui, WifiStatus};
+use reborn_core::{
+    y2_dlp::{self, Y2DlpRequest, Y2DlpSearchResult, Y2DlpStatus},
+    AppModel, Effect, Screen,
+};
+
+#[derive(Clone, Debug, Default)]
+pub struct Y2DlpView {
+    pub status: Y2DlpStatus,
+    pub daemon_online: bool,
+    pub daemon_error: Option<String>,
+    pub search_query: String,
+    pub search_results: Vec<Y2DlpSearchResult>,
+    pub searching: bool,
+    pub search_error: Option<String>,
+}
+
+impl Y2DlpView {
+    pub fn wifi_connected(&self, ui: &Ui) -> bool {
+        matches!(ui.wifi.status, WifiStatus::Connected(_)) || !self.status.wifi_ip.is_empty()
+    }
+
+    pub fn web_url(&self) -> Option<String> {
+        if !self.status.web_url.is_empty() {
+            Some(self.status.web_url.clone())
+        } else if !self.status.wifi_ip.is_empty() {
+            Some(format!(
+                "http://{}:{}",
+                self.status.wifi_ip, self.status.config.listen_port
+            ))
+        } else {
+            None
+        }
+    }
+}
+
+pub(crate) fn hub_page(ui: &Ui) -> Page {
+    let active_note = if !ui.y2_dlp.daemon_online {
+        "Service offline".to_owned()
+    } else if let Some(active) = &ui.y2_dlp.status.active {
+        format!("{}% · {}", active.percent.round() as i32, active.state)
+    } else if ui.y2_dlp.status.queued_count > 0 {
+        format!("{} queued", ui.y2_dlp.status.queued_count)
+    } else {
+        "Idle".to_owned()
+    };
+    let drop_note = ui
+        .y2_dlp
+        .web_url()
+        .map(|u| u.trim_start_matches("http://").to_owned())
+        .unwrap_or_else(|| "Wi-Fi off".to_owned());
+    let fmt_note = ui.y2_dlp.status.config.audio_format.to_uppercase();
+
+    let rows = vec![
+        Item::new("Downloads / Queue", "y2dlp_queue")
+            .with_secondary(active_note)
+            .with_kind(RowKind::Chevron),
+        Item::new("Search YouTube", "y2dlp_search")
+            .with_secondary(if ui.y2_dlp.wifi_connected(ui) {
+                "Top 10 audio".into()
+            } else {
+                "Needs Wi-Fi".into()
+            })
+            .with_kind(RowKind::Chevron),
+        Item::new("Phone Drop (Wi-Fi)", "y2dlp_drop")
+            .with_secondary(drop_note)
+            .with_kind(RowKind::Chevron),
+        Item::new("Settings", "y2dlp_settings")
+            .with_secondary(fmt_note)
+            .with_kind(RowKind::Chevron),
+    ];
+    let mut page = Page::rows(rows);
+    if let Some(err) = &ui.y2_dlp.daemon_error {
+        page.status = Some(err.clone());
+    } else if !ui.y2_dlp.wifi_connected(ui) {
+        page.status = Some("Offline — connect Wi-Fi to search or download.".into());
+    }
+    page
+}
+
+pub(crate) fn queue_page(ui: &Ui) -> Page {
+    if !ui.y2_dlp.daemon_online {
+        return Page::rows(vec![Item::new("Retry Connection", "y2dlp_refresh")]);
+    }
+    let mut rows = vec![];
+    let pause_label = if ui.y2_dlp.status.paused {
+        "Resume Queue"
+    } else {
+        "Pause Queue"
+    };
+    rows.push(Item::new(pause_label, "y2dlp_toggle_pause"));
+    for item in ui.y2_dlp.status.items.iter().rev() {
+        rows.push(
+            Item::new(item.title.clone(), format!("y2dlp_item:{}", item.id))
+                .with_secondary(y2_dlp::item_summary(item)),
+        );
+    }
+    if ui
+        .y2_dlp
+        .status
+        .items
+        .iter()
+        .any(|i| i.state == "done" || i.state == "error")
+    {
+        rows.push(Item::new("Clear Completed & Failed", "y2dlp_clear"));
+    }
+    let mut page = Page::rows(rows);
+    page.status =
+        Some("Select failed to retry · Hold Select to cancel · Play/Pause to pause.".into());
+    page
+}
+
+pub(crate) fn search_page(ui: &Ui) -> Page {
+    if !ui.y2_dlp.wifi_connected(ui) {
+        let mut page = Page::rows(vec![Item::new("Wi-Fi Settings", "wifi")]);
+        page.status = Some("Offline — connect to Wi-Fi to search YouTube.".into());
+        return page;
+    }
+    let mut rows = vec![Item::new("New Search", "y2dlp_search_prompt")
+        .with_secondary(ui.y2_dlp.search_query.clone())
+        .with_kind(RowKind::Chevron)];
+    for (idx, res) in ui.y2_dlp.search_results.iter().enumerate() {
+        let detail = if res.channel.is_empty() {
+            res.duration_str.clone()
+        } else {
+            format!("{} · {}", res.duration_str, res.channel)
+        };
+        rows.push(Item::new(res.title.clone(), format!("y2dlp_add:{idx}")).with_secondary(detail));
+    }
+    let mut page = Page::rows(rows);
+    if ui.y2_dlp.searching {
+        page.status = Some("Searching YouTube…".into());
+    } else if let Some(err) = &ui.y2_dlp.search_error {
+        page.status = Some(err.clone());
+    } else if !ui.y2_dlp.search_results.is_empty() {
+        page.status = Some("Select a result to add to the audio queue.".into());
+    }
+    page
+}
+
+pub(crate) fn drop_page(ui: &Ui) -> Page {
+    if !ui.y2_dlp.wifi_connected(ui) {
+        let mut page = Page::rows(vec![
+            Item::new("Wi-Fi Settings", "wifi"),
+            Item::new("Scan queue.txt", "y2dlp_scan_queue"),
+        ]);
+        page.status = Some("Offline — connect Wi-Fi for Phone Drop, or use queue.txt.".into());
+        return page;
+    }
+    let mut page = Page::rows(vec![Item::new("Scan queue.txt", "y2dlp_scan_queue")
+        .with_secondary("/mnt/sdcard/y2-dlp/queue.txt")]);
+    page.status = Some("Open the URL on your phone to paste links or search.".into());
+    page
+}
+
+pub(crate) fn settings_page(ui: &Ui) -> Page {
+    let cfg = &ui.y2_dlp.status.config;
+    let ver = if ui.y2_dlp.status.yt_dlp_version.is_empty() {
+        "Unknown".to_owned()
+    } else {
+        ui.y2_dlp.status.yt_dlp_version.clone()
+    };
+    let update_note = if ui.y2_dlp.status.updating {
+        "Updating…".to_owned()
+    } else if !ui.y2_dlp.status.update_message.is_empty() {
+        ui.y2_dlp.status.update_message.clone()
+    } else {
+        ver
+    };
+    let rows = vec![
+        Item::new("Audio Format", "y2dlp_cycle_format")
+            .with_secondary(cfg.audio_format.to_uppercase()),
+        Item::new("Output Folder", "y2dlp_cycle_outdir").with_secondary(cfg.output_dir.clone()),
+        Item::new("Update yt-dlp", "y2dlp_update").with_secondary(update_note),
+    ];
+    let mut page = Page::rows(rows);
+    page.status = Some("Downloads always save to microSD (/mnt/sdcard).".into());
+    page
+}
+
+impl Ui {
+    pub(crate) fn y2_dlp_select(&mut self, m: &mut AppModel, key: &str) -> Effect {
+        match key {
+            "y2_dlp" => {
+                Self::go(m, Screen::Y2Dlp, "");
+                Effect::Y2Dlp(Y2DlpRequest::Refresh)
+            }
+            "y2dlp_queue" => {
+                Self::go(m, Screen::Y2DlpQueue, "");
+                Effect::Y2Dlp(Y2DlpRequest::Refresh)
+            }
+            "y2dlp_search" | "y2dlp_search_prompt" => {
+                if !self.y2_dlp.wifi_connected(self) {
+                    self.flash("Connect to Wi-Fi first");
+                    Self::go(m, Screen::Y2DlpSearch, "");
+                    return Effect::None;
+                }
+                self.keyboard = Some(keyboard::Keyboard::new(
+                    keyboard::Purpose::Y2DlpSearch,
+                    &self.y2_dlp.search_query,
+                ));
+                Effect::None
+            }
+            "y2dlp_drop" => {
+                Self::go(m, Screen::Y2DlpDrop, "");
+                Effect::Y2Dlp(Y2DlpRequest::Refresh)
+            }
+            "y2dlp_settings" => {
+                Self::go(m, Screen::Y2DlpSettings, "");
+                Effect::Y2Dlp(Y2DlpRequest::Refresh)
+            }
+            "y2dlp_refresh" => Effect::Y2Dlp(Y2DlpRequest::Refresh),
+            "y2dlp_toggle_pause" => Effect::Y2Dlp(Y2DlpRequest::TogglePause),
+            "y2dlp_clear" => Effect::Y2Dlp(Y2DlpRequest::ClearFinished),
+            "y2dlp_scan_queue" => {
+                self.flash("Scanning queue.txt…");
+                Effect::Y2Dlp(Y2DlpRequest::ScanQueue)
+            }
+            "y2dlp_cycle_format" => {
+                let next = y2_dlp::next_audio_format(&self.y2_dlp.status.config.audio_format);
+                self.y2_dlp.status.config.audio_format = next.to_owned();
+                self.flash(format!("Format: {}", next.to_uppercase()));
+                Effect::Y2Dlp(Y2DlpRequest::SetFormat(next.to_owned()))
+            }
+            "y2dlp_cycle_outdir" => {
+                let next = y2_dlp::next_output_dir(&self.y2_dlp.status.config.output_dir);
+                self.y2_dlp.status.config.output_dir = next.to_owned();
+                self.flash(format!("Output: {next}"));
+                Effect::Y2Dlp(Y2DlpRequest::SetOutputDir(next.to_owned()))
+            }
+            "y2dlp_update" => {
+                if !self.y2_dlp.wifi_connected(self) {
+                    self.flash("Connect to Wi-Fi to update yt-dlp");
+                    return Effect::None;
+                }
+                self.flash("Updating yt-dlp…");
+                Effect::Y2Dlp(Y2DlpRequest::UpdateYtDlp)
+            }
+            other => {
+                if let Some(id) = other.strip_prefix("y2dlp_item:") {
+                    if let Some(item) = self.y2_dlp.status.items.iter().find(|i| i.id == id) {
+                        if item.state == "error" {
+                            self.flash("Retrying download…");
+                            return Effect::Y2Dlp(Y2DlpRequest::Retry(id.to_owned()));
+                        }
+                        self.flash("Hold Select to cancel or remove");
+                    }
+                    return Effect::None;
+                }
+                if let Some(idx_str) = other.strip_prefix("y2dlp_add:") {
+                    if let Ok(idx) = idx_str.parse::<usize>() {
+                        if let Some(res) = self.y2_dlp.search_results.get(idx).cloned() {
+                            self.flash(format!("Queued: {}", res.title));
+                            return Effect::Y2Dlp(Y2DlpRequest::Enqueue {
+                                url: res.url,
+                                title: res.title,
+                                channel: res.channel,
+                            });
+                        }
+                    }
+                }
+                Effect::None
+            }
+        }
+    }
+
+    /// Hold Select on a queue item cancels/removes it.
+    pub(crate) fn y2_dlp_hold_select(&mut self, m: &AppModel) -> Option<Effect> {
+        if m.screen != Screen::Y2DlpQueue {
+            return None;
+        }
+        let page = queue_page(self);
+        let row = page.rows.get(m.navigation.focus)?;
+        let id = row.key.strip_prefix("y2dlp_item:")?;
+        self.flash("Cancelled item");
+        Some(Effect::Y2Dlp(Y2DlpRequest::Cancel(id.to_owned())))
+    }
+}

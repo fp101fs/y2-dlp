@@ -1,0 +1,12 @@
+config BR2_PACKAGE_YT_DLP
+	bool "yt-dlp"
+	select BR2_PACKAGE_PYTHON3
+	select BR2_PACKAGE_PYTHON3_SSL
+	select BR2_PACKAGE_PYTHON3_ZLIB
+	select BR2_PACKAGE_PYTHON3_SQLITE
+	select BR2_PACKAGE_CA_CERTIFICATES
+	help
+	  Platform-independent yt-dlp zipapp installed to /usr/bin/yt-dlp,
+	  using the system Python 3 runtime and /usr/bin/ffmpeg.
+
+	  https://github.com/yt-dlp/yt-dlp

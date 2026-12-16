@@ -1,0 +1,37 @@
+# Changes are agreed on in an issue before they are written (CONTRIBUTING.md). A pull request that links no
+# issue with the `approved` label, or that changes more than 400 lines, gets one comment saying what to do, the
+# label `needs-approval`, and is closed; it opens again when it passes (approved issue linked, `approved` added
+# to the pull request by the maintainer). The owner, collaborators and bots are not checked; logins in
+# .github/trusted-contributors.txt need no issue, but keep the size limit. The logic is
+# .github/scripts/pr-gate.js (the same file in Y2Linux and Y2Reborn; tested by Y2Linux's tests/test_pr_gate.py).
+#
+# pull_request_target runs this workflow and the script from the base branch with a token that may comment and
+# close, also for pull requests from forks. It must never check out, build or run the pull request's code: it
+# reads only the description, labels and list of changed files through the API.
+name: Pull request gate
+on:
+  pull_request_target:
+    types: [opened, reopened, edited, synchronize, labeled, unlabeled, ready_for_review]
+  issues:
+    types: [labeled]
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+concurrency:
+  group: pr-gate-${{ github.event.pull_request.number || 'issues' }}
+jobs:
+  gate:
+    if: github.event_name == 'pull_request_target' || github.event.label.name == 'approved'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The base branch's scripts only (the default ref of pull_request_target), never the pull request.
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const gate = require('./.github/scripts/pr-gate.js');
+            await gate.run({ github, context });

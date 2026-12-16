@@ -1,0 +1,31 @@
+#!/bin/sh
+# y2-dlp background downloader daemon.
+# Starts after S41y2-connectivity (Wi-Fi/Bluetooth) and before S90reborn.
+# Never touches audio hardware or radios; writes media strictly to /mnt/sdcard.
+
+DAEMON=/usr/bin/y2-dlp-daemon
+PIDFILE=/run/y2-dlp/daemon.pid
+
+case "$1" in
+ start)
+    [ ! -e /data/system/platform/maintenance-pending ] || exit 0
+    [ -x "$DAEMON" ] || exit 0
+    mkdir -p /run/y2-dlp
+    chmod 755 /run/y2-dlp
+    start-stop-daemon -S -b -m -p "$PIDFILE" -x "$DAEMON"
+    ;;
+ stop)
+    start-stop-daemon -K -p "$PIDFILE" 2>/dev/null || :
+    rm -f /run/y2-dlp/control.sock
+    ;;
+ restart)
+    "$0" stop
+    sleep 1
+    "$0" start
+    ;;
+ *)
+    echo "Usage: $0 {start|stop|restart}" >&2
+    exit 2
+    ;;
+esac
+exit 0

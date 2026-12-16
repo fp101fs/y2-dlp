@@ -1,0 +1,11 @@
+config BR2_PACKAGE_Y2_FONT_NOTO_SYMBOLS
+	bool "Noto Sans Symbols (Reborn symbol fallback)"
+	help
+	  Noto Sans Symbols (variable weight, used at its default Regular
+	  instance): technical, musical, alchemical and other symbols Reborn
+	  draws in titles when its own pages and Noto Sans CJK lack them
+	  (Y2Reborn #213).
+	  Installed as /usr/share/fonts/noto-symbols/NotoSansSymbols.ttf
+	  (0.4 MB) with its SIL Open Font License 1.1, from
+	  google/fonts commit 5026800714d0.
+	  https://github.com/google/fonts/tree/main/ofl/notosanssymbols

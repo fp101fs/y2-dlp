@@ -1,0 +1,453 @@
+"""Thread-safe download queue, status.json writer, and queue.txt watcher."""
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+from .config import Config, DEFAULT_SDCARD_ROOT
+from .runner import (
+    ProgressUpdate,
+    get_yt_dlp_version,
+    run_download,
+    run_search,
+    run_self_update,
+)
+
+MAX_HISTORY_ITEMS = 50
+
+
+def detect_wifi_ip() -> str:
+    """Best-effort non-blocking detection of the device's LAN IPv4 address."""
+    # Prefer a UDP route probe (no packets sent, instant on Linux/macOS).
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.settimeout(0.2)
+        sock.connect(("192.0.2.1", 80))
+        ip = sock.getsockname()[0]
+        if ip and not ip.startswith("127."):
+            return ip
+    except OSError:
+        pass
+    finally:
+        sock.close()
+    # Fallback: parse `ip -4 addr show wlan0` on Linux targets.
+    try:
+        proc = subprocess.run(
+            ["ip", "-4", "-o", "addr", "show", "dev", "wlan0"],
+            capture_output=True,
+            text=True,
+            timeout=1.0,
+            check=False,
+        )
+        if proc.returncode == 0:
+            for token in proc.stdout.split():
+                if "/" in token and token[0].isdigit():
+                    candidate = token.split("/", 1)[0]
+                    if not candidate.startswith("127."):
+                        return candidate
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return ""
+
+
+def _sdcard_ready(cfg: Config) -> tuple[bool, str]:
+    if os.environ.get("Y2_DLP_ALLOW_ANY_OUTPUT_DIR") == "1":
+        return True, ""
+    sd_root = Path(os.environ.get("Y2_DLP_SDCARD_ROOT", DEFAULT_SDCARD_ROOT))
+    if not sd_root.is_dir():
+        return False, f"microSD not found at {sd_root}"
+    if os.path.exists("/proc/mounts"):
+        try:
+            mounts = Path("/proc/mounts").read_text(encoding="utf-8", errors="ignore")
+            if f" {sd_root} " not in mounts:
+                return False, f"microSD not mounted at {sd_root}"
+        except OSError:
+            pass
+    return True, ""
+
+
+@dataclass
+class QueueItem:
+    id: str
+    url: str
+    title: str = ""
+    channel: str = ""
+    state: str = "queued"  # queued | downloading | converting | done | error
+    percent: float = 0.0
+    speed: str = ""
+    eta: str = ""
+    error: str = ""
+    output_path: str = ""
+    created_at: float = field(default_factory=time.time)
+    updated_at: float = field(default_factory=time.time)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "url": self.url,
+            "title": self.title or self.url,
+            "channel": self.channel,
+            "state": self.state,
+            "percent": round(self.percent, 1),
+            "speed": self.speed,
+            "eta": self.eta,
+            "error": self.error,
+            "output_path": self.output_path,
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+        }
+
+
+class DownloadManager:
+    """Manages queued/active/completed downloads, status.json, and queue.txt watching."""
+
+    def __init__(
+        self,
+        cfg: Config,
+        download_fn: Callable[
+            [Config, str, Callable[[ProgressUpdate], None], Callable[[subprocess.Popen[str]], None] | None],
+            tuple[int, str],
+        ] = run_download,
+        search_fn: Callable[[Config, str], list[Any]] = run_search,
+        update_fn: Callable[[Config], tuple[bool, str]] = run_self_update,
+        ip_fn: Callable[[], str] = detect_wifi_ip,
+    ) -> None:
+        self.cfg = cfg
+        self._download_fn = download_fn
+        self._search_fn = search_fn
+        self._update_fn = update_fn
+        self._ip_fn = ip_fn
+
+        self._lock = threading.Lock()
+        self._cond = threading.Condition(self._lock)
+        self._stop = threading.Event()
+        self._items: list[QueueItem] = []
+        self._active_proc: subprocess.Popen[str] | None = None
+        self._active_id: str | None = None
+        self._cancelled_ids: set[str] = set()
+        self._paused: bool = False
+        self._updating: bool = False
+        self._update_message: str = ""
+        self._yt_dlp_version: str = get_yt_dlp_version(cfg)
+
+        self._worker_thread: threading.Thread | None = None
+        self._watcher_thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        self._stop.clear()
+        self.write_status()
+        self._worker_thread = threading.Thread(
+            target=self._worker_loop, name="y2-dlp-worker", daemon=True
+        )
+        self._watcher_thread = threading.Thread(
+            target=self._watcher_loop, name="y2-dlp-queue-watch", daemon=True
+        )
+        self._worker_thread.start()
+        self._watcher_thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        with self._cond:
+            if self._active_proc is not None:
+                try:
+                    self._active_proc.terminate()
+                except OSError:
+                    pass
+            self._cond.notify_all()
+        if self._worker_thread is not None:
+            self._worker_thread.join(timeout=3.0)
+        if self._watcher_thread is not None:
+            self._watcher_thread.join(timeout=3.0)
+
+    def enqueue(self, url: str, title: str = "", channel: str = "") -> QueueItem:
+        cleaned = url.strip()
+        if not cleaned or not cleaned.startswith(("http://", "https://")):
+            raise ValueError("URL must start with http:// or https://")
+        with self._cond:
+            for existing in self._items:
+                if existing.url == cleaned and existing.state in ("queued", "downloading", "converting"):
+                    return existing
+            item = QueueItem(
+                id=uuid.uuid4().hex[:10],
+                url=cleaned,
+                title=title.strip() or cleaned,
+                channel=channel.strip(),
+            )
+            self._items.append(item)
+            self._trim_history_locked()
+            self._cond.notify_all()
+        self.write_status()
+        return item
+
+    def cancel(self, item_id: str) -> bool:
+        proc_to_kill: subprocess.Popen[str] | None = None
+        with self._cond:
+            target = self._find_locked(item_id)
+            if target is None:
+                return False
+            if target.state == "queued":
+                self._items = [it for it in self._items if it.id != item_id]
+            elif target.state in ("downloading", "converting") and self._active_id == item_id:
+                self._cancelled_ids.add(item_id)
+                proc_to_kill = self._active_proc
+                target.state = "error"
+                target.error = "Cancelled"
+                target.speed = ""
+                target.eta = ""
+                target.updated_at = time.time()
+            else:
+                self._items = [it for it in self._items if it.id != item_id]
+            self._cond.notify_all()
+        if proc_to_kill is not None:
+            try:
+                proc_to_kill.terminate()
+            except OSError:
+                pass
+        self.write_status()
+        return True
+
+    def retry(self, item_id: str) -> bool:
+        with self._cond:
+            target = self._find_locked(item_id)
+            if target is None or target.state != "error":
+                return False
+            target.state = "queued"
+            target.percent = 0.0
+            target.speed = ""
+            target.eta = ""
+            target.error = ""
+            target.updated_at = time.time()
+            self._cancelled_ids.discard(item_id)
+            self._cond.notify_all()
+        self.write_status()
+        return True
+
+    def clear_finished(self) -> int:
+        with self._cond:
+            before = len(self._items)
+            self._items = [
+                it for it in self._items if it.state not in ("done", "error")
+            ]
+            removed = before - len(self._items)
+        self.write_status()
+        return removed
+
+    def toggle_pause(self) -> bool:
+        with self._cond:
+            self._paused = not self._paused
+            paused = self._paused
+            self._cond.notify_all()
+        self.write_status()
+        return paused
+
+    def set_config(self, audio_format: str | None = None, output_dir: str | None = None) -> dict[str, Any]:
+        with self._lock:
+            if audio_format is not None:
+                self.cfg.audio_format = self.cfg.validate_format(audio_format)
+            if output_dir is not None:
+                self.cfg.output_dir = self.cfg.validate_output_dir(output_dir)
+            self.cfg.save()
+            public = self.cfg.to_public_dict()
+        self.write_status()
+        return public
+
+    def search(self, query: str) -> list[dict[str, object]]:
+        results = self._search_fn(self.cfg, query)
+        return [r.to_dict() if hasattr(r, "to_dict") else dict(r) for r in results]
+
+    def trigger_update(self) -> tuple[bool, str]:
+        with self._lock:
+            if self._updating:
+                return True, "Update already in progress"
+            self._updating = True
+            self._update_message = "Updating yt-dlp..."
+        self.write_status()
+
+        def _do_update() -> None:
+            ok, msg = self._update_fn(self.cfg)
+            ver = get_yt_dlp_version(self.cfg) if ok else ""
+            with self._lock:
+                self._updating = False
+                self._update_message = msg
+                if ver:
+                    self._yt_dlp_version = ver
+            self.write_status()
+
+        threading.Thread(target=_do_update, name="y2-dlp-update", daemon=True).start()
+        return True, "Updating yt-dlp..."
+
+    def scan_queue_file(self) -> int:
+        """Read `/mnt/sdcard/y2-dlp/queue.txt`, enqueue new URLs, and clear processed lines."""
+        qpath = Path(self.cfg.queue_file)
+        if not qpath.is_file():
+            return 0
+        try:
+            raw_lines = qpath.read_text(encoding="utf-8", errors="ignore").splitlines()
+        except OSError:
+            return 0
+        added = 0
+        kept: list[str] = []
+        for line in raw_lines:
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                kept.append(line)
+                continue
+            if stripped.startswith(("http://", "https://")):
+                try:
+                    self.enqueue(stripped)
+                    added += 1
+                except ValueError:
+                    kept.append(line)
+            else:
+                kept.append(line)
+        if added > 0:
+            try:
+                tmp = qpath.with_suffix(".txt.tmp")
+                content = ("\n".join(kept) + "\n") if kept else ""
+                tmp.write_text(content, encoding="utf-8")
+                os.replace(tmp, qpath)
+            except OSError:
+                pass
+        return added
+
+    def snapshot(self) -> dict[str, Any]:
+        wifi_ip = self._ip_fn()
+        web_url = f"http://{wifi_ip}:{self.cfg.listen_port}" if wifi_ip else ""
+        with self._lock:
+            items = [it.to_dict() for it in self._items]
+            active = next(
+                (it.to_dict() for it in self._items if it.state in ("downloading", "converting")),
+                None,
+            )
+            queued_count = sum(1 for it in self._items if it.state == "queued")
+            return {
+                "paused": self._paused,
+                "wifi_ip": wifi_ip,
+                "web_url": web_url,
+                "yt_dlp_version": self._yt_dlp_version,
+                "updating": self._updating,
+                "update_message": self._update_message,
+                "config": self.cfg.to_public_dict(),
+                "active": active,
+                "queued_count": queued_count,
+                "items": items,
+                "updated_at": time.time(),
+            }
+
+    def write_status(self) -> None:
+        data = self.snapshot()
+        target = Path(self.cfg.status_path)
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            tmp = target.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+            os.replace(tmp, target)
+        except OSError:
+            pass
+
+    def _find_locked(self, item_id: str) -> QueueItem | None:
+        for it in self._items:
+            if it.id == item_id:
+                return it
+        return None
+
+    def _trim_history_locked(self) -> None:
+        finished = [it for it in self._items if it.state in ("done", "error")]
+        if len(finished) <= MAX_HISTORY_ITEMS:
+            return
+        drop_ids = {it.id for it in finished[:-MAX_HISTORY_ITEMS]}
+        self._items = [it for it in self._items if it.id not in drop_ids]
+
+    def _watcher_loop(self) -> None:
+        while not self._stop.is_set():
+            self.scan_queue_file()
+            self._stop.wait(timeout=self.cfg.queue_poll_seconds)
+
+    def _worker_loop(self) -> None:
+        while not self._stop.is_set():
+            with self._cond:
+                next_item = None
+                if not self._paused:
+                    next_item = next((it for it in self._items if it.state == "queued"), None)
+                if next_item is None:
+                    self._cond.wait(timeout=1.0)
+                    continue
+                next_item.state = "downloading"
+                next_item.percent = 0.0
+                next_item.speed = ""
+                next_item.eta = ""
+                next_item.error = ""
+                next_item.updated_at = time.time()
+                self._active_id = next_item.id
+            self.write_status()
+            self._process_item(next_item)
+
+    def _process_item(self, item: QueueItem) -> None:
+        ok_sd, sd_err = _sdcard_ready(self.cfg)
+        if not ok_sd:
+            with self._lock:
+                item.state = "error"
+                item.error = sd_err
+                item.updated_at = time.time()
+                self._active_id = None
+                self._active_proc = None
+            self.write_status()
+            return
+
+        def on_progress(upd: ProgressUpdate) -> None:
+            with self._lock:
+                if item.id in self._cancelled_ids:
+                    return
+                item.state = upd.state
+                if upd.percent is not None:
+                    item.percent = upd.percent
+                if upd.speed is not None:
+                    item.speed = upd.speed
+                if upd.eta is not None:
+                    item.eta = upd.eta
+                if upd.output_path:
+                    item.output_path = upd.output_path
+                    if item.title == item.url:
+                        item.title = Path(upd.output_path).stem
+                item.updated_at = time.time()
+            self.write_status()
+
+        def on_spawn(proc: subprocess.Popen[str]) -> None:
+            with self._lock:
+                self._active_proc = proc
+
+        try:
+            rc, last_err = self._download_fn(self.cfg, item.url, on_progress, on_spawn)
+        except Exception as exc:  # noqa: BLE001
+            rc, last_err = 1, str(exc)
+
+        with self._lock:
+            cancelled = item.id in self._cancelled_ids
+            self._cancelled_ids.discard(item.id)
+            self._active_proc = None
+            self._active_id = None
+            if cancelled:
+                item.state = "error"
+                item.error = "Cancelled"
+            elif rc == 0:
+                item.state = "done"
+                item.percent = 100.0
+                item.speed = ""
+                item.eta = ""
+            else:
+                item.state = "error"
+                item.error = last_err or f"yt-dlp exited with code {rc}"
+                item.speed = ""
+                item.eta = ""
+            item.updated_at = time.time()
+            self._trim_history_locked()
+        self.write_status()

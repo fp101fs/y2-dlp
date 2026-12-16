@@ -1,0 +1,167 @@
+{
+  "family": "Open Sans",
+  "license": "SIL Open Font License 1.1 (assets/fonts/OpenSans-OFL.txt)",
+  "source": "Open Sans 3.x as packaged by ttf-opensans; build input only, no font file is installed",
+  "ttf_sha256": {
+    "Regular": "c53aceea2dcf5b4098099c0c4d0a061d17e178a049317b42a422b1a9f7f8eb59",
+    "Light": "3472097ec4d9e57228cbfad3c9911e53923664d3df86568d0b05d674399e034e",
+    "SemiBold": "4a413711684a9dd564ef0f1c10cb62b5d9f7eb6df2cff962f5341a6ecd5f64ae"
+  },
+  "sets": {
+    "R11": {
+      "page": 0,
+      "px": 11,
+      "weight": "Regular",
+      "glyphs": 498,
+      "cell": [
+        16,
+        17
+      ]
+    },
+    "R13": {
+      "page": 0,
+      "px": 13,
+      "weight": "Regular",
+      "glyphs": 498,
+      "cell": [
+        19,
+        20
+      ]
+    },
+    "R15": {
+      "page": 0,
+      "px": 15,
+      "weight": "Regular",
+      "glyphs": 498,
+      "cell": [
+        21,
+        23
+      ]
+    },
+    "R17": {
+      "page": 0,
+      "px": 17,
+      "weight": "Regular",
+      "glyphs": 498,
+      "cell": [
+        23,
+        25
+      ]
+    },
+    "L23": {
+      "page": 0,
+      "px": 23,
+      "weight": "Light",
+      "glyphs": 364,
+      "cell": [
+        30,
+        31
+      ]
+    },
+    "L44": {
+      "page": 0,
+      "px": 44,
+      "weight": "Light",
+      "glyphs": 5,
+      "cell": [
+        30,
+        38
+      ]
+    },
+    "S10": {
+      "page": 1,
+      "px": 10,
+      "weight": "SemiBold",
+      "glyphs": 364,
+      "cell": [
+        15,
+        16
+      ]
+    },
+    "S13": {
+      "page": 1,
+      "px": 13,
+      "weight": "SemiBold",
+      "glyphs": 498,
+      "cell": [
+        19,
+        20
+      ]
+    },
+    "S15": {
+      "page": 1,
+      "px": 15,
+      "weight": "SemiBold",
+      "glyphs": 498,
+      "cell": [
+        22,
+        22
+      ]
+    },
+    "S17": {
+      "page": 1,
+      "px": 17,
+      "weight": "SemiBold",
+      "glyphs": 498,
+      "cell": [
+        24,
+        26
+      ]
+    },
+    "S20": {
+      "page": 1,
+      "px": 20,
+      "weight": "SemiBold",
+      "glyphs": 364,
+      "cell": [
+        27,
+        27
+      ]
+    },
+    "S25": {
+      "page": 1,
+      "px": 25,
+      "weight": "SemiBold",
+      "glyphs": 364,
+      "cell": [
+        32,
+        33
+      ]
+    },
+    "S28": {
+      "page": 1,
+      "px": 28,
+      "weight": "SemiBold",
+      "glyphs": 95,
+      "cell": [
+        33,
+        32
+      ]
+    },
+    "S36": {
+      "page": 1,
+      "px": 36,
+      "weight": "SemiBold",
+      "glyphs": 37,
+      "cell": [
+        40,
+        38
+      ]
+    }
+  },
+  "fallback": {
+    "px": 24,
+    "glyphs": 943
+  },
+  "page_heights": [
+    1272,
+    1720,
+    960
+  ],
+  "mask_atlas": [
+    512,
+    1488
+  ],
+  "supersample": 4,
+  "runtime_font_files": false
+}

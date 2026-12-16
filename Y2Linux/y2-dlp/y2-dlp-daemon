@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+"""y2-dlp-daemon executable wrapper."""
+
+import os
+import sys
+
+# Support both installed (/usr/lib/y2-dlp) and repo-local execution.
+HERE = os.path.dirname(os.path.realpath(__file__))
+for candidate in (HERE, "/usr/lib/y2-dlp", "/data/y2-dlp"):
+    if os.path.isdir(os.path.join(candidate, "y2_dlp")) and candidate not in sys.path:
+        sys.path.insert(0, candidate)
+
+from y2_dlp.daemon import main
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,11 @@
+config BR2_PACKAGE_Y2_FONT_NOTO_EMOJI
+	bool "Noto Emoji (Reborn emoji fallback)"
+	help
+	  The monochrome Noto Emoji (variable weight, used at its default
+	  Regular instance) with its sequence ligatures: ZWJ sequences, flags,
+	  keycaps and skin tones. Reborn shapes emoji in titles and playlist
+	  names with it (Y2Reborn #213).
+	  Installed as /usr/share/fonts/noto-emoji/NotoEmoji.ttf
+	  (1.9 MB) with its SIL Open Font License 1.1, from
+	  google/fonts commit 5026800714d0.
+	  https://github.com/google/fonts/tree/main/ofl/notoemoji

@@ -1,0 +1,15 @@
+{
+ "argv": [
+  "codec-runtime"
+ ],
+ "calls": [],
+ "exit": 0,
+ "stdout": [
+  "--codec=AAC --codec=-LDAC --sbc-quality=high --ldac-quality=mobile --ldac-abr"
+ ],
+ "tree": {
+  "added": {},
+  "changed": {},
+  "removed": []
+ }
+}

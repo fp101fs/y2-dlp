@@ -1,0 +1,158 @@
+"""Local Unix domain socket IPC server for Y2Reborn and CLI clients."""
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import threading
+from pathlib import Path
+from typing import Any
+
+from .queue import DownloadManager
+
+
+def handle_command(manager: DownloadManager, req: dict[str, Any]) -> dict[str, Any]:
+    """Dispatch a single JSON IPC command against the DownloadManager."""
+    cmd = str(req.get("cmd") or "").strip().lower()
+    try:
+        if cmd == "status":
+            return {"ok": True, "status": manager.snapshot()}
+        if cmd == "enqueue":
+            item = manager.enqueue(
+                url=str(req.get("url") or ""),
+                title=str(req.get("title") or ""),
+                channel=str(req.get("channel") or ""),
+            )
+            return {"ok": True, "item": item.to_dict()}
+        if cmd == "cancel":
+            removed = manager.cancel(str(req.get("id") or ""))
+            return {"ok": removed, "error": "" if removed else "Item not found"}
+        if cmd == "retry":
+            retried = manager.retry(str(req.get("id") or ""))
+            return {"ok": retried, "error": "" if retried else "Item cannot be retried"}
+        if cmd == "clear_finished":
+            count = manager.clear_finished()
+            return {"ok": True, "removed": count}
+        if cmd == "toggle_pause":
+            paused = manager.toggle_pause()
+            return {"ok": True, "paused": paused}
+        if cmd == "scan_queue":
+            added = manager.scan_queue_file()
+            return {"ok": True, "added": added}
+        if cmd == "search":
+            query = str(req.get("query") or "").strip()
+            if not query:
+                return {"ok": False, "error": "Empty search query", "results": []}
+            results = manager.search(query)
+            return {"ok": True, "results": results}
+        if cmd == "set_config":
+            audio_format = req.get("audio_format")
+            output_dir = req.get("output_dir")
+            cfg = manager.set_config(
+                audio_format=str(audio_format) if audio_format is not None else None,
+                output_dir=str(output_dir) if output_dir is not None else None,
+            )
+            return {"ok": True, "config": cfg}
+        if cmd == "update_yt_dlp":
+            ok, msg = manager.trigger_update()
+            return {"ok": ok, "message": msg}
+        return {"ok": False, "error": f"Unknown command: {cmd}"}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": str(exc)}
+
+
+class IpcServer:
+    """Line-delimited JSON server over a local Unix domain socket."""
+
+    def __init__(self, socket_path: str, manager: DownloadManager) -> None:
+        self.socket_path = socket_path
+        self.manager = manager
+        self._sock: socket.socket | None = None
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        sock_file = Path(self.socket_path)
+        sock_file.parent.mkdir(parents=True, exist_ok=True)
+        if sock_file.exists():
+            sock_file.unlink()
+        self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self._sock.bind(self.socket_path)
+        os.chmod(self.socket_path, 0o660)
+        self._sock.listen(16)
+        self._sock.settimeout(0.5)
+        self._thread = threading.Thread(target=self._serve_loop, name="y2-dlp-ipc", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._sock is not None:
+            try:
+                self._sock.close()
+            except OSError:
+                pass
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
+        try:
+            Path(self.socket_path).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def _serve_loop(self) -> None:
+        assert self._sock is not None
+        while not self._stop.is_set():
+            try:
+                conn, _ = self._sock.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            threading.Thread(
+                target=self._handle_conn, args=(conn,), name="y2-dlp-ipc-client", daemon=True
+            ).start()
+
+    def _handle_conn(self, conn: socket.socket) -> None:
+        with conn:
+            conn.settimeout(30.0)
+            data = bytearray()
+            while len(data) < 65536:
+                chunk = conn.recv(4096)
+                if not chunk:
+                    break
+                data.extend(chunk)
+                if b"\n" in chunk:
+                    break
+            raw = data.decode("utf-8", errors="replace").strip()
+            if not raw:
+                return
+            try:
+                req = json.loads(raw)
+                if not isinstance(req, dict):
+                    resp = {"ok": False, "error": "Request must be a JSON object"}
+                else:
+                    resp = handle_command(self.manager, req)
+            except json.JSONDecodeError as exc:
+                resp = {"ok": False, "error": f"Invalid JSON: {exc}"}
+            encoded = (json.dumps(resp) + "\n").encode("utf-8")
+            try:
+                conn.sendall(encoded)
+            except OSError:
+                pass
+
+
+def send_ipc_request(socket_path: str, payload: dict[str, Any], timeout: float = 30.0) -> dict[str, Any]:
+    """Client helper to send one JSON request over the Unix socket."""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.settimeout(timeout)
+        sock.connect(socket_path)
+        sock.sendall((json.dumps(payload) + "\n").encode("utf-8"))
+        chunks: list[bytes] = []
+        while True:
+            chunk = sock.recv(4096)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            if b"\n" in chunk:
+                break
+    return json.loads(b"".join(chunks).decode("utf-8"))

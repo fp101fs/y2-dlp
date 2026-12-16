@@ -1,0 +1,34 @@
+#!/bin/sh
+# Services use native APIs; failure leaves normal boot and wired SSH available.
+set -eu
+umask 077
+exec >>/run/y2/connectivity.log 2>&1
+cleanup() {
+    for name in wifi-action wifi-dhcp wpa radiod bluealsa calibration; do
+        start-stop-daemon -K -p "/run/y2/$name.pid" 2>/dev/null || :
+    done
+}
+trap cleanup EXIT
+trap 'exit' INT TERM
+if [ ! -f /run/y2/factory/ready ]; then
+    /usr/sbin/y2-factory || exit 1
+fi
+# Kernel open is exclusive. Readiness is published only after obtaining it.
+rm -f /run/y2/calibration-ready
+start-stop-daemon -S -b -m -p /run/y2/calibration.pid -x /usr/sbin/y2-calibration
+for n in $(seq 1 50); do
+    [ ! -f /run/y2/calibration-ready ] || break
+    sleep .1
+done
+[ -f /run/y2/calibration-ready ] || { cleanup; exit 1; }
+case "$(cat /sys/devices/platform/18070000.connectivity/status)" in
+ activated=1*) ;;
+ *) /usr/sbin/y2-radio-activate || { cleanup; exit 1; };;
+esac
+wpa_supplicant -B -u -g /run/wpa_supplicant/global -P /run/y2/wpa.pid
+# The radio daemon owns Bluetooth (BlueZ, BlueALSA, every connection) and both radios' power: it
+# switches them as the owner left them (/data/network/enabled, /data/bluetooth/enabled).
+start-stop-daemon -S -b -m -p /run/y2/radiod.pid -x /usr/sbin/y2-radiod
+# Keep the boot/calibration/codec setup, then monitor link changes and helper
+# death with blocking fds. No periodic shell sleep/cat/readlink process tree.
+exec /usr/sbin/y2-platform connectivity-daemon

@@ -1,0 +1,8 @@
+config BR2_PACKAGE_Y2_DLP
+	bool "y2-dlp"
+	select BR2_PACKAGE_PYTHON3
+	select BR2_PACKAGE_YT_DLP
+	help
+	  On-device yt-dlp audio downloader daemon, Unix IPC server,
+	  queue.txt watcher, and LAN companion web UI (port 8080) for
+	  Innioasis Y2 (Y2Linux / Y2Reborn).

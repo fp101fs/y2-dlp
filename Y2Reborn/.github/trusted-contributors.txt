@@ -1,0 +1,2 @@
+# GitHub logins that may open a pull request without an approved issue first (the size limit still applies).
+# One per line; the maintainer adds people here after several good pull requests. See CONTRIBUTING.md.

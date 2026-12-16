@@ -1,0 +1,43 @@
+{
+  "purpose": "Host certificates and GNU find for signed cfg80211 regulatory database; no target firmware",
+  "apk_packages": [
+    {
+      "name": "findutils-4.10.0-r1.apk",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/findutils-4.10.0-r1.apk",
+      "sha256": "86cf2b3f8aa3b1092cb3225fcc8179fc1229d178aa126266cfeadfda09487dc2"
+    },
+    {
+      "name": "libcrypto3-3.5.9-r1.apk",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/libcrypto3-3.5.9-r1.apk",
+      "sha256": "042026082cc9bc7872d1baa81755c50efa70b05f03b5369fdc5f0a1303009720"
+    },
+    {
+      "name": "libintl-1.0-r0.apk",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/libintl-1.0-r0.apk",
+      "sha256": "cb03919cba5624b5e8759d04f3b31913b02585355988b914bc31de4746ff5ef6"
+    },
+    {
+      "name": "libssl3-3.5.9-r1.apk",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/libssl3-3.5.9-r1.apk",
+      "sha256": "18c5778cbe52e1991303f8531970b05d4e6e036ea08349322f7422f42a689dc7"
+    },
+    {
+      "name": "openssl-dev-3.5.9-r1.apk",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/openssl-dev-3.5.9-r1.apk",
+      "sha256": "6a5734c3a00cf03aaa9cb0f4ff8c6d12d3b0c0c5f1490a3491eaf13a16ae044c"
+    },
+    {
+      "name": "pkgconf-2.5.1-r0.apk",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/pkgconf-2.5.1-r0.apk",
+      "sha256": "20cc47b76b82e9424a35ecc4fdd7bd904ef49ada1684214910fae31bc0cab737"
+    }
+  ],
+  "replace_packages": {
+    "findutils": "4.10.0-r1",
+    "libcrypto3": "3.5.9-r1",
+    "libintl": "1.0-r0",
+    "libssl3": "3.5.9-r1",
+    "openssl-dev": "3.5.9-r1",
+    "pkgconf": "2.5.1-r0"
+  }
+}

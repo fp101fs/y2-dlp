@@ -1,0 +1,10 @@
+config BR2_PACKAGE_Y2_FONT_NOTO_SYMBOLS2
+	bool "Noto Sans Symbols 2 (Reborn symbol fallback)"
+	help
+	  Noto Sans Symbols 2 Regular: dingbats, arrows, game pieces, Braille,
+	  geometric shapes and legacy computing symbols Reborn draws in titles
+	  when its own pages and Noto Sans CJK lack them (Y2Reborn #213).
+	  Installed as /usr/share/fonts/noto-symbols2/NotoSansSymbols2-Regular.ttf
+	  (1.2 MB) with its SIL Open Font License 1.1, from
+	  google/fonts commit 5026800714d0.
+	  https://github.com/google/fonts/tree/main/ofl/notosanssymbols2
