@@ -69,6 +69,7 @@ jobs:
       - name: Build Y2Linux + Y2Reborn + y2-dlp image
         working-directory: Y2Linux
         run: |
+          python3 tools/build/prepare.py
           python3 tools/production/build.py --output out/y2-build --public
 
       - name: Package SP Flash Tool first-install folder
