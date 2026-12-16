@@ -65,9 +65,11 @@ for command in poweroff reboot; do
     rm -f "$target/sbin/$command"
     ln -s ../usr/sbin/y2-platform "$target/sbin/$command"
 done
-# No Python interpreter or library may remain (phase 6).
-if [ -e "$target/usr/bin/python3" ] || ls -d "$target"/usr/lib/python3* >/dev/null 2>&1; then
-    echo 'post-build: Python is still in the image' >&2; exit 1
+# No Python interpreter or library may remain unless y2-dlp / yt-dlp is enabled.
+if ! grep -Eqx 'BR2_PACKAGE_(Y2_DLP|YT_DLP)=y' "$Y2_ARTIFACT_DIR/buildroot/.config"; then
+    if [ -e "$target/usr/bin/python3" ] || ls -d "$target"/usr/lib/python3* >/dev/null 2>&1; then
+        echo 'post-build: Python is still in the image' >&2; exit 1
+    fi
 fi
 install -m 755 "$Y2_ARTIFACT_DIR/y2-usb-status" "$target/usr/sbin/y2-usb-status"
 printf '%s\n' y2-platform-v1 > "$target/etc/y2linux/platform-contract"

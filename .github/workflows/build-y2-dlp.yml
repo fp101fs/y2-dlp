@@ -111,6 +111,9 @@ jobs:
       - name: Build custom Y2Linux + Y2Reborn + y2-dlp rootfs (Y2ROOT.img)
         working-directory: Y2Linux
         run: |
+          mkdir -p out/y2-build
+          debugfs -R "dump /usr/sbin/y2-observer out/y2-build/y2-observer" out/y2-dlp-first-install/Y2ROOT.img
+          chmod 0755 out/y2-build/y2-observer
           python3 scripts/build-userspace-ci.py --output out/y2-build --public
 
       - name: Upload Buildroot logs on failure
