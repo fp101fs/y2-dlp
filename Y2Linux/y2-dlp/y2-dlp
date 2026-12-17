@@ -9,9 +9,11 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-for candidate in (HERE, "/usr/lib/y2-dlp", "/data/y2-dlp"):
-    if os.path.isdir(os.path.join(candidate, "y2_dlp")) and candidate not in sys.path:
-        sys.path.insert(0, candidate)
+# The wrapper's own copy wins (an SSH-pushed /data/y2-dlp must not run the
+# image's older /usr/lib/y2-dlp modules), then the image, then /data.
+_paths = [c for c in (HERE, "/usr/lib/y2-dlp", "/data/y2-dlp")
+          if os.path.isdir(os.path.join(c, "y2_dlp"))]
+sys.path[0:0] = list(dict.fromkeys(_paths))
 
 from y2_dlp.config import Config
 from y2_dlp.ipc import send_ipc_request
