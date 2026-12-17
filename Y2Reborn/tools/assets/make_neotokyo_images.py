@@ -1341,6 +1341,9 @@ def layout(vbox, abox, fbox):
              fill_image="rail_fill", radius=3, knob="accent", knob_radius=5),
     ]
     images = {n[:-4]: "images/" + n for n, *_ in PICTURES}
+    # The keyboard: Reborn's keys under the skin's own title bar and clock.
+    keyboard = [{"type": "native", "part": "screen"}, {"type": "rect", "x": 0, "y": 0, "w": 480, "h": 32, "color": "bg"}, {"type": "rect", "x": 0, "y": 31, "w": 480, "h": 1, "color": "accent/40"}, {"type": "text", "x": 14, "y": 0, "w": 340, "h": 32, "text": "{sheet_title}", "font": "S13", "color": "accent", "case": "upper", "tracking": 2}, {"type": "text", "x": 366, "y": 0, "w": 100, "h": 32, "text": "{clock}", "font": "R13", "color": "muted", "align": "right", "if": "has_clock"}]
+
     skin = {
         "format": 1,
         "name": "Neo-Tokyo Jukebox",
@@ -1353,7 +1356,7 @@ def layout(vbox, abox, fbox):
                     "accent": "#00E5FF", "track": "#1A2230"},
         "colors": {"magenta": "#FF2BD6", "amber": "#FFB300", "hud": "#06070CDB"},
         "images": images,
-        "screens": {"now_playing": E, "scrub": scrub, "volume": volume},
+        "screens": {"now_playing": E, "scrub": scrub, "volume": volume, "keyboard": keyboard},
     }
     path = os.path.join(OUT, "..", "skin.json")
     with open(path, "w") as f:

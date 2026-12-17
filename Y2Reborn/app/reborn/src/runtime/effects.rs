@@ -320,6 +320,10 @@ impl Runtime {
                 self.model.settings.artists_list = list;
                 self.checkpoint();
             }
+            Effect::SetArtistsView(view) => {
+                self.model.settings.artists_view = view;
+                self.checkpoint();
+            }
             Effect::SetWrapAround(wrap) => {
                 self.model.settings.wrap_around = wrap;
                 self.checkpoint();

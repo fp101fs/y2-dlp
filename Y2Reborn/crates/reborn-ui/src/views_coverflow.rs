@@ -18,16 +18,16 @@ const SIDE: usize = 5;
 /// The album page's cover box, where the centre cover flies to.
 pub const PAGE_COVER: (f32, f32, f32) = (24., 44., 104.);
 
-fn gray(level: f32, a: u8) -> u32 {
+pub(crate) fn gray(level: f32, a: u8) -> u32 {
     let v = (level.clamp(0., 1.) * 255.).round() as u32;
     v << 24 | v << 16 | v << 8 | u32::from(a)
 }
 
-fn box_corners(x: f32, y: f32, s: f32) -> [[f32; 2]; 4] {
+pub(crate) fn box_corners(x: f32, y: f32, s: f32) -> [[f32; 2]; 4] {
     [[x, y], [x + s, y], [x + s, y + s], [x, y + s]]
 }
 
-fn lerp_corners(a: [[f32; 2]; 4], b: [[f32; 2]; 4], t: f32) -> [[f32; 2]; 4] {
+pub(crate) fn lerp_corners(a: [[f32; 2]; 4], b: [[f32; 2]; 4], t: f32) -> [[f32; 2]; 4] {
     let mut out = a;
     for i in 0..4 {
         for k in 0..2 {
@@ -37,7 +37,7 @@ fn lerp_corners(a: [[f32; 2]; 4], b: [[f32; 2]; 4], t: f32) -> [[f32; 2]; 4] {
     out
 }
 
-fn warp(tex: Tex, src: [u16; 4], corners: [[f32; 2]; 4], colors: [u32; 4]) -> Quad {
+pub(crate) fn warp(tex: Tex, src: [u16; 4], corners: [[f32; 2]; 4], colors: [u32; 4]) -> Quad {
     Quad {
         tex,
         src,
@@ -89,42 +89,7 @@ pub fn albums(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interacti
         }
         let level = 1. - 0.16 * d.abs().min(3.);
         let a = (255. * fade).round() as u8;
-        let art = row.art.and_then(|a| tracks.get(a).map(|t| (a, t)));
-        let key = art.map(|(_, t)| art_key(t));
-        let tex = match (art, key) {
-            (Some(_), Some(k)) if index == focus && ui.collection_art.get() == Some(k) => {
-                Some(Tex::CollectionArt)
-            }
-            (Some(_), Some(k)) if ui.thumb_resident(k) => Some(Tex::Thumb(k)),
-            (Some((at, _)), Some(k)) => {
-                ui.want_thumb(k, at);
-                None
-            }
-            _ => None,
-        };
-        // The skin's pictures for Play All, Shuffle All (Y2Reborn #290) and a missing cover
-        // (Y2Reborn #289), turned and dimmed like a cover.
-        let skin = match tex {
-            Some(_) => None,
-            None => ui.skin_header_picture(&row.key).or_else(|| match art {
-                Some(_) => ui.skin_no_cover(key),
-                None if row.key.starts_with("album:") => ui.skin_no_cover(None),
-                None => None,
-            }),
-        };
-        let (tex, src, tint) = match (tex, skin) {
-            (Some(tex), _) => (tex, [0; 4], gray(level, a)),
-            (None, Some(src)) => (Tex::Skin, src, gray(level, a)),
-            // Loading or no cover: the calm placeholder tint, dimmed the same way.
-            (None, None) => {
-                let base = components::placeholder_color(key.unwrap_or(index as u64 * 977));
-                (
-                    Tex::Solid,
-                    [0; 4],
-                    mix(base & !0xff | u32::from(a), color::BG, 1. - level),
-                )
-            }
-        };
+        let (tex, src, tint) = cover_look(ui, row, tracks, index, index == focus, level, a);
         // Reflection first: the cover's own bottom edge sits on it.
         let r = flow::reflection_corners(corners);
         let top = alpha(tint, (0x50 as f32 * fade) as u8);
@@ -186,6 +151,55 @@ pub fn albums(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interacti
     // Scrolling fast through Albums: the letter, as in the lists (#30).
     if m.screen == Screen::Albums {
         crate::views_library::letter_bubble(c, ui, m, tracks, focus);
+    }
+}
+
+/// A row's cover as the album views draw it: its texture, source rectangle and tint, dimmed to
+/// `level` (0..1) at alpha `a`. The sharp cover for the focused one once loaded, else its thumb
+/// (asked for when missing); the skin's pictures for Play All, Shuffle All (Y2Reborn #290) and a
+/// missing cover (Y2Reborn #289); else the calm placeholder tint.
+pub(crate) fn cover_look(
+    ui: &Ui,
+    row: &crate::Item,
+    tracks: &[Track],
+    index: usize,
+    focused: bool,
+    level: f32,
+    a: u8,
+) -> (Tex, [u16; 4], u32) {
+    let art = row.art.and_then(|a| tracks.get(a).map(|t| (a, t)));
+    let key = art.map(|(_, t)| art_key(t));
+    let tex = match (art, key) {
+        (Some(_), Some(k)) if focused && ui.collection_art.get() == Some(k) => {
+            Some(Tex::CollectionArt)
+        }
+        (Some(_), Some(k)) if ui.thumb_resident(k) => Some(Tex::Thumb(k)),
+        (Some((at, _)), Some(k)) => {
+            ui.want_thumb(k, at);
+            None
+        }
+        _ => None,
+    };
+    let skin = match tex {
+        Some(_) => None,
+        None => ui.skin_header_picture(&row.key).or_else(|| match art {
+            Some(_) => ui.skin_no_cover(key),
+            None if row.key.starts_with("album:") => ui.skin_no_cover(None),
+            None => None,
+        }),
+    };
+    match (tex, skin) {
+        (Some(tex), _) => (tex, [0; 4], gray(level, a)),
+        (None, Some(src)) => (Tex::Skin, src, gray(level, a)),
+        // Loading or no cover: the calm placeholder tint, dimmed the same way.
+        (None, None) => {
+            let base = components::placeholder_color(key.unwrap_or(index as u64 * 977));
+            (
+                Tex::Solid,
+                [0; 4],
+                mix(base & !0xff | u32::from(a), color::BG, 1. - level),
+            )
+        }
     }
 }
 

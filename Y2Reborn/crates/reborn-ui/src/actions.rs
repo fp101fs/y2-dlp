@@ -39,11 +39,16 @@ impl Ui {
                 Action::WheelClockwise(_) | Action::WheelCounterClockwise(_)
             );
         }
-        // Cover Flow and the album page hand the centre cover to each other.
-        if m.settings.album_view == reborn_core::AlbumView::CoverFlow && !self.motion_fixed {
+        // Cover Flow (Crate, Wall, Tunnel) and the album page hand the centre cover to each
+        // other; Bubbles pops into the artist's page and floats back.
+        if !self.motion_fixed {
+            let albums = crate::album_visual(m);
+            let bubbles = crate::bubbles(m);
             let kind = match (before.0, m.screen) {
-                (Screen::Albums, Screen::Album) => Some(flow::TransitionKind::Open),
-                (Screen::Album, Screen::Albums) => Some(flow::TransitionKind::Close),
+                (Screen::Albums, Screen::Album) if albums => Some(flow::TransitionKind::Open),
+                (Screen::Album, Screen::Albums) if albums => Some(flow::TransitionKind::Close),
+                (Screen::Artists, Screen::Artist) if bubbles => Some(flow::TransitionKind::Open),
+                (Screen::Artist, Screen::Artists) if bubbles => Some(flow::TransitionKind::Close),
                 _ => None,
             };
             if let Some(kind) = kind {

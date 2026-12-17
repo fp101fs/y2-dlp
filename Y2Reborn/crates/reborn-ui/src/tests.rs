@@ -2000,7 +2000,7 @@ fn settings_has_eight_places_and_each_setting_has_one_home() {
     assert_eq!(
         labels(&ui, &m),
         [
-            "Cover Flow",
+            "Views",
             "Sort Albums",
             "Artist's Albums",
             "Artists List",
@@ -2013,11 +2013,7 @@ fn settings_has_eight_places_and_each_setting_has_one_home() {
         "Library › Browsing",
         "where it is"
     );
-    assert_eq!(row(&ui, &m, "album_view").kind, RowKind::Toggle(true));
-    assert_eq!(
-        select_key(&mut ui, &mut m, "album_view"),
-        Effect::SetAlbumView(reborn_core::AlbumView::Grid)
-    );
+    assert_eq!(row(&ui, &m, "choose:views").kind, RowKind::Chevron);
     assert_eq!(row(&ui, &m, "album_order").secondary, "By Title");
     assert_eq!(
         select_key(&mut ui, &mut m, "album_order"),
@@ -4740,17 +4736,95 @@ fn albums_use_cover_flow_by_default_and_the_grid_by_setting() {
     m.settings.album_view = reborn_core::AlbumView::Grid;
     let grid = ui.draw(&m, &tracks, false);
     assert!(grid.iter().all(|q| q.warp.is_none()));
-    // The setting is a switch in Settings > Customize > Browsing.
+    // Crate, Wall and Tunnel are pictures of their own too: warped covers, one focus.
+    for view in [
+        reborn_core::AlbumView::Crate,
+        reborn_core::AlbumView::Wall,
+        reborn_core::AlbumView::Tunnel,
+    ] {
+        m.settings.album_view = view;
+        let drawn = ui.draw(&m, &tracks, false);
+        assert!(
+            drawn.iter().filter(|q| q.warp.is_some()).count() >= 2,
+            "{view:?}"
+        );
+        assert_eq!(crate::focus_target_count(&drawn), 1, "{view:?}");
+    }
+    // The setting is a picker in Settings > Customize > Browsing > Views, with Artists' too.
     let mut m = app(Screen::Customize);
     m.navigation.filter = crate::customize::BROWSING.into();
     let rows = ui.rows(&m, &tracks);
-    m.navigation.focus = rows.iter().position(|r| r.key == "album_view").unwrap();
-    assert_eq!(rows[m.navigation.focus].label, "Cover Flow");
-    assert_eq!(rows[m.navigation.focus].kind, RowKind::Toggle(true));
+    let views = rows.iter().find(|r| r.key == "choose:views").unwrap();
+    assert_eq!(
+        (views.label.as_str(), views.secondary.as_str()),
+        ("Views", "Cover Flow · List")
+    );
+    m.navigation.filter = "choose:views".into();
+    let rows = ui.rows(&m, &tracks);
+    let labels: Vec<_> = rows.iter().map(|r| r.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "Albums: Cover Flow",
+            "Albums: Crate",
+            "Albums: Wall",
+            "Albums: Tunnel",
+            "Albums: List",
+            "Artists: List",
+            "Artists: Bubbles"
+        ]
+    );
+    assert_eq!(rows[0].kind, RowKind::Check(true));
+    assert_eq!(rows[5].kind, RowKind::Check(true));
+    m.navigation.focus = 1;
     assert_eq!(
         ui.action(&mut m, &tracks, Action::Select),
-        Effect::SetAlbumView(reborn_core::AlbumView::Grid)
+        Effect::SetAlbumView(reborn_core::AlbumView::Crate)
     );
+    m.navigation.focus = 6;
+    assert_eq!(
+        ui.action(&mut m, &tracks, Action::Select),
+        Effect::SetArtistsView(reborn_core::ArtistsView::Bubbles)
+    );
+}
+
+#[test]
+fn old_saved_album_views_still_load_and_new_ones_round_trip() {
+    for (saved, view) in [
+        ("\"cover_flow\"", reborn_core::AlbumView::CoverFlow),
+        ("\"grid\"", reborn_core::AlbumView::Grid),
+        ("\"crate\"", reborn_core::AlbumView::Crate),
+        ("\"wall\"", reborn_core::AlbumView::Wall),
+        ("\"tunnel\"", reborn_core::AlbumView::Tunnel),
+    ] {
+        let read: reborn_core::AlbumView = serde_json::from_str(saved).unwrap();
+        assert_eq!(read, view);
+        assert_eq!(serde_json::to_string(&view).unwrap(), saved);
+    }
+    // Settings saved before Artists View read as the list.
+    let mut saved = serde_json::to_value(reborn_core::Settings::default()).unwrap();
+    saved.as_object_mut().unwrap().remove("artists_view");
+    let settings: reborn_core::Settings = serde_json::from_value(saved).unwrap();
+    assert_eq!(settings.artists_view, reborn_core::ArtistsView::List);
+}
+
+#[test]
+fn bubbles_draw_the_artists_with_one_focus() {
+    let ui = radios();
+    let mut m = app(Screen::Artists);
+    let tracks = m.library.tracks.clone();
+    m.settings.artists_view = reborn_core::ArtistsView::Bubbles;
+    m.navigation.focus = 1;
+    let drawn = ui.draw(&m, &tracks, false);
+    assert_eq!(crate::focus_target_count(&drawn), 1);
+    assert!(
+        drawn.iter().filter(|q| q.warp.is_some()).count() >= 24,
+        "round pictures in strips"
+    );
+    assert!(ui.animating(), "the bubbles drift");
+    m.settings.artists_view = reborn_core::ArtistsView::List;
+    ui.draw(&m, &tracks, false);
+    assert!(!ui.animating(), "the list keeps still");
 }
 
 #[test]

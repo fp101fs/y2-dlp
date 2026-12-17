@@ -261,12 +261,35 @@ pub fn browse(
         return empty(c, ui, m, interactive);
     }
     match m.screen {
-        Screen::Albums | Screen::Audiobooks if crate::cover_flow(m) => {
-            crate::views_coverflow::albums(c, ui, m, tracks, interactive)
+        Screen::Albums | Screen::Audiobooks if crate::album_visual(m) => {
+            match m.settings.album_view {
+                reborn_core::AlbumView::Crate => {
+                    crate::views_albums::crate_dig(c, ui, m, tracks, interactive)
+                }
+                reborn_core::AlbumView::Wall => {
+                    crate::views_albums::wall(c, ui, m, tracks, interactive)
+                }
+                reborn_core::AlbumView::Tunnel => {
+                    crate::views_albums::tunnel(c, ui, m, tracks, interactive)
+                }
+                _ => crate::views_coverflow::albums(c, ui, m, tracks, interactive),
+            }
+        }
+        Screen::Artists if crate::bubbles(m) => {
+            crate::views_bubbles::artists(c, ui, m, tracks, interactive)
         }
         Screen::Albums => albums_grid(c, ui, m, tracks, interactive),
         Screen::Album => album_page(c, ui, m, tracks, has_art, interactive),
-        Screen::Artist => artist_page(c, ui, m, tracks, interactive),
+        Screen::Artist => {
+            let start = c.draw.len();
+            artist_page(c, ui, m, tracks, interactive);
+            // Popped out of its bubble: the page grows out of the burst.
+            if crate::bubbles(m) {
+                if let Some((crate::flow::TransitionKind::Open, t)) = ui.transition_progress() {
+                    crate::views_bubbles::pop(c, ui, m, tracks, start, t);
+                }
+            }
+        }
         Screen::Folders if m.navigation.filter.is_empty() => {
             folder_roots(c, ui, m, tracks, interactive)
         }
@@ -642,16 +665,33 @@ fn album_page(
         interactive,
     );
     if let Some(t) = opening {
-        fly_in(c, rows_at..rows_end, cover_at, rest_at, t);
+        fly_in(
+            c,
+            m.settings.album_view,
+            rows_at..rows_end,
+            cover_at,
+            rest_at,
+            t,
+        );
     }
 }
 
 /// The album page's first frames after Cover Flow: every quad of the header
 /// cover is carried from the centre of Cover Flow into its box, and the rest
 /// of the page rises and fades in.
-fn fly_in(c: &mut Canvas, rows: std::ops::Range<usize>, cover_at: usize, rest_at: usize, t: f32) {
+/// Where Crate's record ends up as the album page opens: beside the cover, half out.
+const PAGE_DISC: (f32, f32, f32) = (24. + 104. * 0.62, 44. + 52., 48.);
+
+fn fly_in(
+    c: &mut Canvas,
+    view: reborn_core::AlbumView,
+    rows: std::ops::Range<usize>,
+    cover_at: usize,
+    rest_at: usize,
+    t: f32,
+) {
     let (bx, by, bs) = crate::views_coverflow::PAGE_COVER;
-    let from = crate::flow::cover_corners(0.);
+    let from = crate::views_albums::focus_corners(view);
     let at = |u: f32, v: f32| -> [f32; 2] {
         // The point (u, v) of the box, moved along the flight.
         let top = [
@@ -679,6 +719,9 @@ fn fly_in(c: &mut Canvas, rows: std::ops::Range<usize>, cover_at: usize, rest_at
             corners: [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)],
             colors: [q.color; 4],
         });
+    }
+    if view == reborn_core::AlbumView::Crate {
+        crate::views_albums::disc_out(c, cover_at, PAGE_DISC, t);
     }
     let rise = (1. - t) * 48.;
     let rest = c.draw.len();

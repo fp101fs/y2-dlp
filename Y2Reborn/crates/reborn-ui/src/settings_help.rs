@@ -275,10 +275,11 @@ const HELP: &[Help] = &[
         "",
     ),
     help(
-        "album_view",
-        "Albums and audiobooks as covers sliding past, or as a list.",
-        "Cover Flow shows albums as covers you turn through with the wheel. Off, Albums is a \
-         list with small covers, which is quicker in a large library.",
+        "choose:views",
+        "How Albums and Audiobooks, and Artists, look.",
+        "Albums: Cover Flow, Crate (sleeves in a crate, tipped forward one by one), Wall (four \
+         covers across, the focused one grows), Tunnel (covers flying toward you, with the \
+         years) or List, quickest in a large library. Artists: a list, or Bubbles.",
     ),
     help(
         "album_order",
@@ -473,7 +474,6 @@ fn default_label(key: &str) -> Option<String> {
         "letters_album_views" => on_off(d.fast_scroll.album_views),
         "battery_saver" => d.battery_saver.label().to_owned(),
         "wheel_click" => on_off(d.wheel_click == reborn_core::WheelClick::On),
-        "album_view" => on_off(d.album_view == reborn_core::AlbumView::CoverFlow),
         "audiobook_series" => on_off(d.audiobook_series),
         "fm_radio" => on_off(d.fm_radio),
         "album_order"
@@ -481,6 +481,7 @@ fn default_label(key: &str) -> Option<String> {
         | "choose:haptics"
         | "choose:wrap_around"
         | "choose:artist_albums" => crate::customize::default_name(key)?.to_owned(),
+        "choose:views" => format!("{} · {}", d.album_view.label(), d.artists_view.label()),
         _ => return None,
     })
 }
@@ -564,6 +565,11 @@ pub(crate) fn restore(m: &AppModel, key: &str) -> Option<Effect> {
             differs(s.wrap_around == d.wrap_around)?;
             Effect::SetWrapAround(d.wrap_around)
         }
+        "choose:views" if s.album_view != d.album_view => Effect::SetAlbumView(d.album_view),
+        "choose:views" => {
+            differs(s.artists_view == d.artists_view)?;
+            Effect::SetArtistsView(d.artists_view)
+        }
         "choose:artist_albums" => {
             differs(s.artist_albums == d.artist_albums)?;
             Effect::SetArtistAlbums(d.artist_albums)
@@ -580,6 +586,7 @@ pub(crate) fn restore(m: &AppModel, key: &str) -> Option<Effect> {
             differs(s.artists_list == d.artists_list)?;
             Effect::SetArtistsList(d.artists_list)
         }
+
         "audiobook_series" => {
             differs(s.audiobook_series == d.audiobook_series)?;
             Effect::SetAudiobookSeries(d.audiobook_series)

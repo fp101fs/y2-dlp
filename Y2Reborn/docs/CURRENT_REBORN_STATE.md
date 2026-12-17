@@ -453,7 +453,7 @@ selectable row (#32); `split_genres`/`Track::genres` and `joined_names` ("A, B")
 rules (spec: [Product UI v4](ui/REBORN-PRODUCT-UI-V4.md), last section): one order in every song and collection menu
 (test `every_menu_lists_its_shared_actions_in_one_order`), Up Next Add to Queue (`entries_last`,
 `Effect::QueueEntriesLast`), Save Up Next as Playlist… / Clear Queue / Clear Up Next on the song playing, Play and
-Shuffle for playlists; Customize: Cover Flow On/Off (albums and audiobooks), Artists All / Album Artists
+Shuffle for playlists; Customize: Views (albums and audiobooks as Cover Flow, Crate, Wall, Tunnel or List; Artists as a list or Bubbles), Artists All / Album Artists
 (`albumartist:` filter, `album_artist_of`), Now Playing Wheel Volume / Seek (`NowPlayingWheel`); album filters carry
 a genre (`album_parts`) with Show All N Songs; sheet values and skins' `{detail}` use the room their label leaves
 (`Scene::label_end`). Device-checked on the owner's player.

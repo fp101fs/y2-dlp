@@ -938,6 +938,9 @@ pub struct Settings {
     /// Who Artists lists (Beta 8.36).
     #[serde(default)]
     pub artists_list: ArtistsList,
+    /// How Artists shows them: a list or bubbles.
+    #[serde(default)]
+    pub artists_view: ArtistsView,
     /// Whether lists continue at the other end (Beta 8.18; Menus by default).
     #[serde(default)]
     pub wrap_around: WrapAround,
@@ -1063,27 +1066,69 @@ pub struct Settings {
     pub output_eqs: Vec<OutputEq>,
 }
 
-/// How Albums and Audiobooks show their covers: Customize > Cover Flow.
+/// How Albums and Audiobooks show their covers: Customize > Album View.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum AlbumView {
-    /// Cover Flow On.
+    /// The covers stand in a row, the focused one facing you.
     #[default]
     CoverFlow,
-    /// Cover Flow Off: the plain lists (saved as "grid").
+    /// Record sleeves in a crate: each turn of the wheel tips the next one forward.
+    Crate,
+    /// A wall of covers, four across: the focused one grows and its neighbours make room.
+    Wall,
+    /// The covers fly toward you down a tunnel, with the years floating past.
+    Tunnel,
+    /// The plain lists (saved as "grid", as Cover Flow Off was).
     Grid,
 }
 impl AlbumView {
+    pub const ALL: [Self; 5] = [
+        Self::CoverFlow,
+        Self::Crate,
+        Self::Wall,
+        Self::Tunnel,
+        Self::Grid,
+    ];
     pub fn label(self) -> &'static str {
         match self {
-            Self::CoverFlow => "On",
-            Self::Grid => "Off",
+            Self::CoverFlow => "Cover Flow",
+            Self::Crate => "Crate",
+            Self::Wall => "Wall",
+            Self::Tunnel => "Tunnel",
+            Self::Grid => "List",
+        }
+    }
+    pub fn next(self) -> Self {
+        let i = Self::ALL.iter().position(|v| *v == self).unwrap_or(0);
+        Self::ALL[(i + 1) % Self::ALL.len()]
+    }
+    /// Covers drawn as a picture of their own rather than a list.
+    pub fn visual(self) -> bool {
+        self != Self::Grid
+    }
+}
+/// How Artists shows them: Customize > Artists View.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ArtistsView {
+    /// The list.
+    #[default]
+    List,
+    /// Bubbles rising with each artist's picture inside; Select pops one.
+    Bubbles,
+}
+impl ArtistsView {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::List => "List",
+            Self::Bubbles => "Bubbles",
         }
     }
     pub fn next(self) -> Self {
         match self {
-            Self::CoverFlow => Self::Grid,
-            Self::Grid => Self::CoverFlow,
+            Self::List => Self::Bubbles,
+            Self::Bubbles => Self::List,
         }
     }
 }
@@ -1345,6 +1390,7 @@ impl Default for Settings {
             artist_albums: ArtistAlbums::OldestFirst,
             now_playing_wheel: NowPlayingWheel::Volume,
             artists_list: ArtistsList::All,
+            artists_view: ArtistsView::List,
             wrap_around: WrapAround::Menus,
             screen_off_buttons: ScreenOffButtons::Buttons,
             buttons: Default::default(),
@@ -1707,6 +1753,7 @@ pub enum Effect {
     SetArtistAlbums(ArtistAlbums),
     SetButtons(Box<buttons::ButtonSettings>),
     SetArtistsList(ArtistsList),
+    SetArtistsView(ArtistsView),
     SetWrapAround(WrapAround),
     /// Fast Scrolling's settings, saved at once (the sliders move them live).
     SetFastScroll(FastScroll),

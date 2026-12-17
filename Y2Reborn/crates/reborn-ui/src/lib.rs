@@ -51,7 +51,9 @@ pub mod theme;
 mod time_zone;
 mod ui_state;
 mod up_next;
+mod views_albums;
 mod views_books;
+mod views_bubbles;
 mod views_buttons;
 mod views_coverflow;
 mod views_library;
@@ -1033,10 +1035,18 @@ pub struct Levels {
     pub high: f32,
 }
 
-/// Customize > Cover Flow is on: Albums and Audiobooks show their covers in
+/// Customize > Album View is Cover Flow: Albums and Audiobooks show their covers in
 /// a row (8.36; Albums only before).
 pub(crate) fn cover_flow(m: &AppModel) -> bool {
     m.settings.album_view == reborn_core::AlbumView::CoverFlow
+}
+/// Albums and Audiobooks are drawn as covers of their own (any Album View but List).
+pub(crate) fn album_visual(m: &AppModel) -> bool {
+    m.settings.album_view.visual()
+}
+/// Customize > Artists View is Bubbles.
+pub(crate) fn bubbles(m: &AppModel) -> bool {
+    m.settings.artists_view == reborn_core::ArtistsView::Bubbles
 }
 /// An artist tag as shown: names joined by ";" read with commas (#40).
 fn names_or_unknown(value: &str) -> std::borrow::Cow<'_, str> {

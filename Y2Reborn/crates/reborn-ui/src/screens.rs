@@ -59,6 +59,8 @@ pub fn draw(ui: &Ui, m: &AppModel, tracks: &[Track], has_art: bool) -> Vec<Quad>
     }
     overlays(&mut c, ui, m, tracks);
     crate::motion::apply(ui, m, &mut c);
+    // Bubbles drift on their own: the calm redraw rate, as for a skin's moving pictures.
+    ui.skin_animated.set(c.animated);
     c.finish()
 }
 
@@ -154,6 +156,9 @@ fn layout_keys(m: &AppModel, page: Option<&Page>, empty: bool) -> &'static [&'st
         Screen::Home => &["home", "list"],
         // Customize > Cover Flow: albums and audiobooks alike (8.36).
         Screen::Albums | Screen::Audiobooks if crate::cover_flow(m) && !empty => &["cover_flow"],
+        // Crate, Wall and Tunnel, and Bubbles, are Reborn's own drawing in the skin's colours.
+        Screen::Albums | Screen::Audiobooks if crate::album_visual(m) && !empty => &[],
+        Screen::Artists if crate::bubbles(m) && !empty => &[],
         Screen::Albums => &["albums", "list"],
         Screen::Artists => &["artists", "list"],
         Screen::Genres => &["genres", "list"],

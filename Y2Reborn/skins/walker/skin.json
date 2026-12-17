@@ -464,6 +464,18 @@
         "font": "R13",
         "color": "muted",
         "align": "right"
+      },
+      {
+        "type": "text",
+        "x": 274,
+        "y": 6,
+        "w": 56,
+        "h": 20,
+        "text": "{clock}",
+        "font": "R13",
+        "color": "muted",
+        "align": "right",
+        "if": "has_clock"
       }
     ],
     "scrub": [
@@ -610,6 +622,52 @@
         "radius": 4,
         "knob": "accent",
         "knob_radius": 6
+      }
+    ],
+    "keyboard": [
+      {
+        "type": "native",
+        "part": "screen"
+      },
+      {
+        "type": "rect",
+        "x": 0,
+        "y": 0,
+        "w": 480,
+        "h": 32,
+        "color": "bg"
+      },
+      {
+        "type": "rect",
+        "x": 0,
+        "y": 31,
+        "w": 480,
+        "h": 1,
+        "color": "accent/40"
+      },
+      {
+        "type": "text",
+        "x": 14,
+        "y": 0,
+        "w": 340,
+        "h": 32,
+        "text": "{sheet_title}",
+        "font": "S13",
+        "color": "accent",
+        "case": "upper",
+        "tracking": 2
+      },
+      {
+        "type": "text",
+        "x": 366,
+        "y": 0,
+        "w": 100,
+        "h": 32,
+        "text": "{clock}",
+        "font": "R13",
+        "color": "muted",
+        "align": "right",
+        "if": "has_clock"
       }
     ]
   }

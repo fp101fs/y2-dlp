@@ -1,567 +1,613 @@
 {
- "format": 1,
- "name": "Neo-Tokyo Jukebox",
- "author": "y2-dlp",
- "version": "1.0",
- "description": "A robotic jukebox room in neon Neo-Tokyo: the arm sets each new record on the turntable.",
- "cover_shape": "rounded",
- "change_ms": 1375,
- "palette": {
-  "bg": "#09090D",
-  "text": "#EAF6FF",
-  "muted": "#A9B8CC",
-  "dim": "#6F7E92",
-  "accent": "#00E5FF",
-  "track": "#1A2230"
- },
- "colors": {
-  "magenta": "#FF2BD6",
-  "amber": "#FFB300",
-  "hud": "#06070CDB"
- },
- "images": {
-  "bg": "images/bg.png",
-  "vinyl_base": "images/vinyl_base.png",
-  "vinyl_top": "images/vinyl_top.png",
-  "tonearm": "images/tonearm.png",
-  "robot_arm": "images/robot_arm.png",
-  "gears": "images/gears.png",
-  "gears_idle": "images/gears_idle.png",
-  "sign_flicker": "images/sign_flicker.png",
-  "tube_track": "images/tube_track.png",
-  "tube_mag": "images/tube_mag.png",
-  "tube_cyan": "images/tube_cyan.png",
-  "led_green": "images/led_green.png",
-  "led_amber": "images/led_amber.png",
-  "vu_fill": "images/vu_fill.png",
-  "rail_track": "images/rail_track.png",
-  "rail_fill": "images/rail_fill.png",
-  "speaker_glow": "images/speaker_glow.png",
-  "no_cover": "images/no_cover.png"
- },
- "screens": {
-  "now_playing": [
-   {
-    "type": "image",
-    "x": 0,
-    "y": 0,
-    "w": 480,
-    "h": 360,
-    "image": "bg"
-   },
-   {
-    "type": "image",
-    "x": 168,
-    "y": 84,
-    "w": 80,
-    "h": 50,
-    "image": "sign_flicker",
-    "frames": 8,
-    "rows": 2,
-    "fps": 6,
-    "if": "playing"
-   },
-   {
-    "type": "image",
-    "x": 317,
-    "y": 38,
-    "w": 75,
-    "h": 67,
-    "image": "gears",
-    "frames": 12,
-    "rows": 3,
-    "fps": 12,
-    "if": "playing"
-   },
-   {
-    "type": "image",
-    "x": 317,
-    "y": 38,
-    "w": 75,
-    "h": 67,
-    "image": "gears_idle",
-    "if": "!playing"
-   },
-   {
-    "type": "image",
-    "x": 290,
-    "y": 38,
-    "w": 10,
-    "h": 106,
-    "image": "tube_track"
-   },
-   {
-    "type": "bar",
-    "x": 290,
-    "y": 38,
-    "w": 10,
-    "h": 106,
-    "value": "level_bass",
-    "vertical": true,
-    "track_image": "tube_track",
-    "fill_image": "tube_mag",
-    "fill_mode": "reveal",
-    "if": "playing"
-   },
-   {
-    "type": "image",
-    "x": 405,
-    "y": 38,
-    "w": 10,
-    "h": 106,
-    "image": "tube_track"
-   },
-   {
-    "type": "bar",
-    "x": 405,
-    "y": 38,
-    "w": 10,
-    "h": 106,
-    "value": "level_high",
-    "vertical": true,
-    "track_image": "tube_track",
-    "fill_image": "tube_cyan",
-    "fill_mode": "reveal",
-    "if": "playing"
-   },
-   {
-    "type": "bar",
-    "x": 302,
-    "y": 113,
-    "w": 35,
-    "h": 35,
-    "value": "level_bass",
-    "vertical": true,
-    "fill_image": "speaker_glow",
-    "fill_mode": "reveal",
-    "if": "playing"
-   },
-   {
-    "type": "bar",
-    "x": 355,
-    "y": 113,
-    "w": 35,
-    "h": 35,
-    "value": "level_mid",
-    "vertical": true,
-    "fill_image": "speaker_glow",
-    "fill_mode": "reveal",
-    "if": "playing"
-   },
-   {
-    "type": "bar",
-    "x": 340,
-    "y": 112,
-    "w": 6,
-    "h": 30,
-    "value": "level_mid",
-    "vertical": true,
-    "fill_image": "led_green",
-    "fill_mode": "tile",
-    "if": "playing"
-   },
-   {
-    "type": "bar",
-    "x": 349,
-    "y": 112,
-    "w": 6,
-    "h": 30,
-    "value": "level_high",
-    "vertical": true,
-    "fill_image": "led_amber",
-    "fill_mode": "tile",
-    "if": "playing"
-   },
-   {
-    "type": "image",
-    "x": 48,
-    "y": 220,
-    "w": 204,
-    "h": 100,
-    "image": "vinyl_base",
-    "if": "!changing"
-   },
-   {
-    "type": "art",
-    "x": 88,
-    "y": 200,
-    "size": 124,
-    "source": "current",
-    "radius": 62,
-    "spin": 33.333,
-    "tilt": 60,
-    "if": "!changing"
-   },
-   {
-    "type": "image",
-    "x": 48,
-    "y": 220,
-    "w": 204,
-    "h": 100,
-    "image": "vinyl_top",
-    "if": "!changing"
-   },
-   {
-    "type": "image",
-    "x": 204,
-    "y": 199,
-    "w": 70,
-    "h": 100,
-    "image": "tonearm"
-   },
-   {
-    "type": "bar",
-    "x": 22,
-    "y": 304,
-    "w": 60,
-    "h": 7,
-    "value": "level",
-    "fill_image": "vu_fill",
-    "fill_mode": "reveal",
-    "if": "playing"
-   },
-   {
-    "type": "image",
-    "x": 0,
-    "y": 72,
-    "w": 264,
-    "h": 264,
-    "image": "robot_arm",
-    "frames": 12,
-    "rows": 3,
-    "fps": 8,
-    "once": "track_change"
-   },
-   {
-    "type": "rect",
-    "x": 0,
-    "y": 0,
-    "w": 480,
-    "h": 360,
-    "color": "#000000/38",
-    "if": "!playing"
-   },
-   {
-    "type": "rect",
-    "x": 8,
-    "y": 22,
-    "w": 262,
-    "h": 66,
-    "color": "hud",
-    "radius": 8
-   },
-   {
-    "type": "rect",
-    "x": 8,
-    "y": 22,
-    "w": 262,
-    "h": 66,
-    "color": "accent/45",
-    "radius": 8,
-    "stroke": 1
-   },
-   {
-    "type": "rect",
-    "x": 8,
-    "y": 30,
-    "w": 3,
-    "h": 50,
-    "color": "magenta"
-   },
-   {
-    "type": "text",
-    "x": 18,
-    "y": 26,
-    "w": 150,
-    "h": 14,
-    "text": "NOW SPINNING",
-    "font": "S10",
-    "color": "accent",
-    "tracking": 2
-   },
-   {
-    "type": "icon",
-    "x": 176,
-    "y": 27,
-    "size": 12,
-    "icon": "shuffle",
-    "color": "accent",
-    "if": "shuffle"
-   },
-   {
-    "type": "icon",
-    "x": 192,
-    "y": 27,
-    "size": 12,
-    "icon": "repeat_mode",
-    "color": "accent",
-    "if": "repeat"
-   },
-   {
-    "type": "icon",
-    "x": 208,
-    "y": 27,
-    "size": 12,
-    "icon": "heart",
-    "color": "magenta",
-    "if": "favorite"
-   },
-   {
-    "type": "text",
-    "x": 18,
-    "y": 40,
-    "w": 210,
-    "h": 26,
-    "text": "{title}",
-    "font": "S20",
-    "color": "text",
-    "scroll": true
-   },
-   {
-    "type": "text",
-    "x": 18,
-    "y": 64,
-    "w": 210,
-    "h": 20,
-    "text": "{artist}",
-    "font": "R15",
-    "color": "muted",
-    "scroll": true
-   },
-   {
-    "type": "icon",
-    "x": 234,
-    "y": 42,
-    "size": 28,
-    "icon": "play_pause_large",
-    "color": "accent"
-   },
-   {
-    "type": "text",
-    "x": 10,
-    "y": 3,
-    "w": 140,
-    "h": 16,
-    "text": "{clock}",
-    "font": "R13",
-    "color": "muted",
-    "if": "has_clock"
-   },
-   {
-    "type": "indicators",
-    "x": 470,
-    "y": 4,
-    "size": 14,
-    "gap": 5,
-    "color": "text"
-   },
-   {
-    "type": "rect",
-    "x": 0,
-    "y": 326,
-    "w": 480,
-    "h": 34,
-    "color": "hud"
-   },
-   {
-    "type": "rect",
-    "x": 0,
-    "y": 326,
-    "w": 480,
-    "h": 1,
-    "color": "accent/40"
-   },
-   {
-    "type": "bar",
-    "x": 16,
-    "y": 332,
-    "w": 448,
-    "h": 6,
-    "value": "progress",
-    "track_image": "rail_track",
-    "fill_image": "rail_fill",
-    "radius": 3,
-    "knob": "accent",
-    "knob_radius": 4
-   },
-   {
-    "type": "text",
-    "x": 16,
-    "y": 341,
-    "w": 90,
-    "h": 17,
-    "text": "{elapsed}",
-    "font": "R13",
-    "color": "text"
-   },
-   {
-    "type": "text",
-    "x": 110,
-    "y": 341,
-    "w": 260,
-    "h": 17,
-    "text": "{quality} · {bitrate}",
-    "font": "R11",
-    "color": "muted",
-    "align": "center"
-   },
-   {
-    "type": "text",
-    "x": 374,
-    "y": 341,
-    "w": 90,
-    "h": 17,
-    "text": "{remaining}",
-    "font": "R13",
-    "color": "text",
-    "align": "right"
-   }
-  ],
-  "scrub": [
-   {
-    "type": "rect",
-    "x": 0,
-    "y": 0,
-    "w": 480,
-    "h": 360,
-    "color": "bg/80"
-   },
-   {
-    "type": "rect",
-    "x": 40,
-    "y": 110,
-    "w": 400,
-    "h": 140,
-    "color": "hud",
-    "radius": 12
-   },
-   {
-    "type": "rect",
-    "x": 40,
-    "y": 110,
-    "w": 400,
-    "h": 140,
-    "color": "magenta/60",
-    "radius": 12,
-    "stroke": 2
-   },
-   {
-    "type": "text",
-    "x": 64,
-    "y": 122,
-    "w": 220,
-    "h": 56,
-    "text": "{elapsed}",
-    "font": "L44",
-    "color": "text"
-   },
-   {
-    "type": "text",
-    "x": 284,
-    "y": 122,
-    "w": 132,
-    "h": 56,
-    "text": "{duration}",
-    "font": "R17",
-    "color": "muted",
-    "align": "right"
-   },
-   {
-    "type": "text",
-    "x": 64,
-    "y": 186,
-    "w": 300,
-    "h": 16,
-    "text": "スクラッチ // SCRUB",
-    "font": "R13",
-    "color": "accent",
-    "tracking": 1
-   },
-   {
-    "type": "bar",
-    "x": 64,
-    "y": 214,
-    "w": 352,
-    "h": 6,
-    "value": "progress",
-    "track_image": "rail_track",
-    "fill_image": "rail_fill",
-    "radius": 3,
-    "knob": "accent",
-    "knob_radius": 5
-   }
-  ],
-  "volume": [
-   {
-    "type": "rect",
-    "x": 0,
-    "y": 0,
-    "w": 480,
-    "h": 360,
-    "color": "bg/70"
-   },
-   {
-    "type": "rect",
-    "x": 60,
-    "y": 140,
-    "w": 360,
-    "h": 84,
-    "color": "hud",
-    "radius": 12
-   },
-   {
-    "type": "rect",
-    "x": 60,
-    "y": 140,
-    "w": 360,
-    "h": 84,
-    "color": "accent/60",
-    "radius": 12,
-    "stroke": 2
-   },
-   {
-    "type": "icon",
-    "x": 78,
-    "y": 168,
-    "size": 28,
-    "icon": "speaker",
-    "color": "accent"
-   },
-   {
-    "type": "text",
-    "x": 120,
-    "y": 148,
-    "w": 200,
-    "h": 20,
-    "text": "音量 // VOLUME",
-    "font": "R13",
-    "color": "muted",
-    "tracking": 1
-   },
-   {
-    "type": "text",
-    "x": 344,
-    "y": 148,
-    "w": 60,
-    "h": 20,
-    "text": "{volume}",
-    "font": "R15",
-    "color": "text",
-    "align": "right"
-   },
-   {
-    "type": "bar",
-    "x": 120,
-    "y": 180,
-    "w": 284,
-    "h": 6,
-    "value": "volume",
-    "track_image": "rail_track",
-    "fill_image": "rail_fill",
-    "radius": 3,
-    "knob": "accent",
-    "knob_radius": 5
-   }
-  ]
- }
+  "format": 1,
+  "name": "Neo-Tokyo Jukebox",
+  "author": "y2-dlp",
+  "version": "1.0",
+  "description": "A robotic jukebox room in neon Neo-Tokyo: the arm sets each new record on the turntable.",
+  "cover_shape": "rounded",
+  "change_ms": 1375,
+  "palette": {
+    "bg": "#09090D",
+    "text": "#EAF6FF",
+    "muted": "#A9B8CC",
+    "dim": "#6F7E92",
+    "accent": "#00E5FF",
+    "track": "#1A2230"
+  },
+  "colors": {
+    "magenta": "#FF2BD6",
+    "amber": "#FFB300",
+    "hud": "#06070CDB"
+  },
+  "images": {
+    "bg": "images/bg.png",
+    "vinyl_base": "images/vinyl_base.png",
+    "vinyl_top": "images/vinyl_top.png",
+    "tonearm": "images/tonearm.png",
+    "robot_arm": "images/robot_arm.png",
+    "gears": "images/gears.png",
+    "gears_idle": "images/gears_idle.png",
+    "sign_flicker": "images/sign_flicker.png",
+    "tube_track": "images/tube_track.png",
+    "tube_mag": "images/tube_mag.png",
+    "tube_cyan": "images/tube_cyan.png",
+    "led_green": "images/led_green.png",
+    "led_amber": "images/led_amber.png",
+    "vu_fill": "images/vu_fill.png",
+    "rail_track": "images/rail_track.png",
+    "rail_fill": "images/rail_fill.png",
+    "speaker_glow": "images/speaker_glow.png",
+    "no_cover": "images/no_cover.png"
+  },
+  "screens": {
+    "now_playing": [
+      {
+        "type": "image",
+        "x": 0,
+        "y": 0,
+        "w": 480,
+        "h": 360,
+        "image": "bg"
+      },
+      {
+        "type": "image",
+        "x": 168,
+        "y": 84,
+        "w": 80,
+        "h": 50,
+        "image": "sign_flicker",
+        "frames": 8,
+        "rows": 2,
+        "fps": 6,
+        "if": "playing"
+      },
+      {
+        "type": "image",
+        "x": 317,
+        "y": 38,
+        "w": 75,
+        "h": 67,
+        "image": "gears",
+        "frames": 12,
+        "rows": 3,
+        "fps": 12,
+        "if": "playing"
+      },
+      {
+        "type": "image",
+        "x": 317,
+        "y": 38,
+        "w": 75,
+        "h": 67,
+        "image": "gears_idle",
+        "if": "!playing"
+      },
+      {
+        "type": "image",
+        "x": 290,
+        "y": 38,
+        "w": 10,
+        "h": 106,
+        "image": "tube_track"
+      },
+      {
+        "type": "bar",
+        "x": 290,
+        "y": 38,
+        "w": 10,
+        "h": 106,
+        "value": "level_bass",
+        "vertical": true,
+        "track_image": "tube_track",
+        "fill_image": "tube_mag",
+        "fill_mode": "reveal",
+        "if": "playing"
+      },
+      {
+        "type": "image",
+        "x": 405,
+        "y": 38,
+        "w": 10,
+        "h": 106,
+        "image": "tube_track"
+      },
+      {
+        "type": "bar",
+        "x": 405,
+        "y": 38,
+        "w": 10,
+        "h": 106,
+        "value": "level_high",
+        "vertical": true,
+        "track_image": "tube_track",
+        "fill_image": "tube_cyan",
+        "fill_mode": "reveal",
+        "if": "playing"
+      },
+      {
+        "type": "bar",
+        "x": 302,
+        "y": 113,
+        "w": 35,
+        "h": 35,
+        "value": "level_bass",
+        "vertical": true,
+        "fill_image": "speaker_glow",
+        "fill_mode": "reveal",
+        "if": "playing"
+      },
+      {
+        "type": "bar",
+        "x": 355,
+        "y": 113,
+        "w": 35,
+        "h": 35,
+        "value": "level_mid",
+        "vertical": true,
+        "fill_image": "speaker_glow",
+        "fill_mode": "reveal",
+        "if": "playing"
+      },
+      {
+        "type": "bar",
+        "x": 340,
+        "y": 112,
+        "w": 6,
+        "h": 30,
+        "value": "level_mid",
+        "vertical": true,
+        "fill_image": "led_green",
+        "fill_mode": "tile",
+        "if": "playing"
+      },
+      {
+        "type": "bar",
+        "x": 349,
+        "y": 112,
+        "w": 6,
+        "h": 30,
+        "value": "level_high",
+        "vertical": true,
+        "fill_image": "led_amber",
+        "fill_mode": "tile",
+        "if": "playing"
+      },
+      {
+        "type": "image",
+        "x": 48,
+        "y": 220,
+        "w": 204,
+        "h": 100,
+        "image": "vinyl_base",
+        "if": "!changing"
+      },
+      {
+        "type": "art",
+        "x": 88,
+        "y": 200,
+        "size": 124,
+        "source": "current",
+        "radius": 62,
+        "spin": 33.333,
+        "tilt": 60,
+        "if": "!changing"
+      },
+      {
+        "type": "image",
+        "x": 48,
+        "y": 220,
+        "w": 204,
+        "h": 100,
+        "image": "vinyl_top",
+        "if": "!changing"
+      },
+      {
+        "type": "image",
+        "x": 204,
+        "y": 199,
+        "w": 70,
+        "h": 100,
+        "image": "tonearm"
+      },
+      {
+        "type": "bar",
+        "x": 22,
+        "y": 304,
+        "w": 60,
+        "h": 7,
+        "value": "level",
+        "fill_image": "vu_fill",
+        "fill_mode": "reveal",
+        "if": "playing"
+      },
+      {
+        "type": "image",
+        "x": 0,
+        "y": 72,
+        "w": 264,
+        "h": 264,
+        "image": "robot_arm",
+        "frames": 12,
+        "rows": 3,
+        "fps": 8,
+        "once": "track_change"
+      },
+      {
+        "type": "rect",
+        "x": 0,
+        "y": 0,
+        "w": 480,
+        "h": 360,
+        "color": "#000000/38",
+        "if": "!playing"
+      },
+      {
+        "type": "rect",
+        "x": 8,
+        "y": 22,
+        "w": 262,
+        "h": 66,
+        "color": "hud",
+        "radius": 8
+      },
+      {
+        "type": "rect",
+        "x": 8,
+        "y": 22,
+        "w": 262,
+        "h": 66,
+        "color": "accent/45",
+        "radius": 8,
+        "stroke": 1
+      },
+      {
+        "type": "rect",
+        "x": 8,
+        "y": 30,
+        "w": 3,
+        "h": 50,
+        "color": "magenta"
+      },
+      {
+        "type": "text",
+        "x": 18,
+        "y": 26,
+        "w": 150,
+        "h": 14,
+        "text": "NOW SPINNING",
+        "font": "S10",
+        "color": "accent",
+        "tracking": 2
+      },
+      {
+        "type": "icon",
+        "x": 176,
+        "y": 27,
+        "size": 12,
+        "icon": "shuffle",
+        "color": "accent",
+        "if": "shuffle"
+      },
+      {
+        "type": "icon",
+        "x": 192,
+        "y": 27,
+        "size": 12,
+        "icon": "repeat_mode",
+        "color": "accent",
+        "if": "repeat"
+      },
+      {
+        "type": "icon",
+        "x": 208,
+        "y": 27,
+        "size": 12,
+        "icon": "heart",
+        "color": "magenta",
+        "if": "favorite"
+      },
+      {
+        "type": "text",
+        "x": 18,
+        "y": 40,
+        "w": 210,
+        "h": 26,
+        "text": "{title}",
+        "font": "S20",
+        "color": "text",
+        "scroll": true
+      },
+      {
+        "type": "text",
+        "x": 18,
+        "y": 64,
+        "w": 210,
+        "h": 20,
+        "text": "{artist}",
+        "font": "R15",
+        "color": "muted",
+        "scroll": true
+      },
+      {
+        "type": "icon",
+        "x": 234,
+        "y": 42,
+        "size": 28,
+        "icon": "play_pause_large",
+        "color": "accent"
+      },
+      {
+        "type": "text",
+        "x": 10,
+        "y": 3,
+        "w": 140,
+        "h": 16,
+        "text": "{clock}",
+        "font": "R13",
+        "color": "muted",
+        "if": "has_clock"
+      },
+      {
+        "type": "indicators",
+        "x": 470,
+        "y": 4,
+        "size": 14,
+        "gap": 5,
+        "color": "text"
+      },
+      {
+        "type": "rect",
+        "x": 0,
+        "y": 326,
+        "w": 480,
+        "h": 34,
+        "color": "hud"
+      },
+      {
+        "type": "rect",
+        "x": 0,
+        "y": 326,
+        "w": 480,
+        "h": 1,
+        "color": "accent/40"
+      },
+      {
+        "type": "bar",
+        "x": 16,
+        "y": 332,
+        "w": 448,
+        "h": 6,
+        "value": "progress",
+        "track_image": "rail_track",
+        "fill_image": "rail_fill",
+        "radius": 3,
+        "knob": "accent",
+        "knob_radius": 4
+      },
+      {
+        "type": "text",
+        "x": 16,
+        "y": 341,
+        "w": 90,
+        "h": 17,
+        "text": "{elapsed}",
+        "font": "R13",
+        "color": "text"
+      },
+      {
+        "type": "text",
+        "x": 110,
+        "y": 341,
+        "w": 260,
+        "h": 17,
+        "text": "{quality} · {bitrate}",
+        "font": "R11",
+        "color": "muted",
+        "align": "center"
+      },
+      {
+        "type": "text",
+        "x": 374,
+        "y": 341,
+        "w": 90,
+        "h": 17,
+        "text": "{remaining}",
+        "font": "R13",
+        "color": "text",
+        "align": "right"
+      }
+    ],
+    "scrub": [
+      {
+        "type": "rect",
+        "x": 0,
+        "y": 0,
+        "w": 480,
+        "h": 360,
+        "color": "bg/80"
+      },
+      {
+        "type": "rect",
+        "x": 40,
+        "y": 110,
+        "w": 400,
+        "h": 140,
+        "color": "hud",
+        "radius": 12
+      },
+      {
+        "type": "rect",
+        "x": 40,
+        "y": 110,
+        "w": 400,
+        "h": 140,
+        "color": "magenta/60",
+        "radius": 12,
+        "stroke": 2
+      },
+      {
+        "type": "text",
+        "x": 64,
+        "y": 122,
+        "w": 220,
+        "h": 56,
+        "text": "{elapsed}",
+        "font": "L44",
+        "color": "text"
+      },
+      {
+        "type": "text",
+        "x": 284,
+        "y": 122,
+        "w": 132,
+        "h": 56,
+        "text": "{duration}",
+        "font": "R17",
+        "color": "muted",
+        "align": "right"
+      },
+      {
+        "type": "text",
+        "x": 64,
+        "y": 186,
+        "w": 300,
+        "h": 16,
+        "text": "スクラッチ // SCRUB",
+        "font": "R13",
+        "color": "accent",
+        "tracking": 1
+      },
+      {
+        "type": "bar",
+        "x": 64,
+        "y": 214,
+        "w": 352,
+        "h": 6,
+        "value": "progress",
+        "track_image": "rail_track",
+        "fill_image": "rail_fill",
+        "radius": 3,
+        "knob": "accent",
+        "knob_radius": 5
+      }
+    ],
+    "volume": [
+      {
+        "type": "rect",
+        "x": 0,
+        "y": 0,
+        "w": 480,
+        "h": 360,
+        "color": "bg/70"
+      },
+      {
+        "type": "rect",
+        "x": 60,
+        "y": 140,
+        "w": 360,
+        "h": 84,
+        "color": "hud",
+        "radius": 12
+      },
+      {
+        "type": "rect",
+        "x": 60,
+        "y": 140,
+        "w": 360,
+        "h": 84,
+        "color": "accent/60",
+        "radius": 12,
+        "stroke": 2
+      },
+      {
+        "type": "icon",
+        "x": 78,
+        "y": 168,
+        "size": 28,
+        "icon": "speaker",
+        "color": "accent"
+      },
+      {
+        "type": "text",
+        "x": 120,
+        "y": 148,
+        "w": 200,
+        "h": 20,
+        "text": "音量 // VOLUME",
+        "font": "R13",
+        "color": "muted",
+        "tracking": 1
+      },
+      {
+        "type": "text",
+        "x": 344,
+        "y": 148,
+        "w": 60,
+        "h": 20,
+        "text": "{volume}",
+        "font": "R15",
+        "color": "text",
+        "align": "right"
+      },
+      {
+        "type": "bar",
+        "x": 120,
+        "y": 180,
+        "w": 284,
+        "h": 6,
+        "value": "volume",
+        "track_image": "rail_track",
+        "fill_image": "rail_fill",
+        "radius": 3,
+        "knob": "accent",
+        "knob_radius": 5
+      }
+    ],
+    "keyboard": [
+      {
+        "type": "native",
+        "part": "screen"
+      },
+      {
+        "type": "rect",
+        "x": 0,
+        "y": 0,
+        "w": 480,
+        "h": 32,
+        "color": "bg"
+      },
+      {
+        "type": "rect",
+        "x": 0,
+        "y": 31,
+        "w": 480,
+        "h": 1,
+        "color": "accent/40"
+      },
+      {
+        "type": "text",
+        "x": 14,
+        "y": 0,
+        "w": 340,
+        "h": 32,
+        "text": "{sheet_title}",
+        "font": "S13",
+        "color": "accent",
+        "case": "upper",
+        "tracking": 2
+      },
+      {
+        "type": "text",
+        "x": 366,
+        "y": 0,
+        "w": 100,
+        "h": 32,
+        "text": "{clock}",
+        "font": "R13",
+        "color": "muted",
+        "align": "right",
+        "if": "has_clock"
+      }
+    ]
+  }
 }

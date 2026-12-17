@@ -8,8 +8,8 @@ use crate::buttons_page::parse;
 use crate::pages::{row, Page};
 use crate::{RowKind, Ui};
 use reborn_core::{
-    AlbumOrder, AlbumView, AppModel, ArtistAlbums, ArtistsList, Effect, Haptics, WheelClick,
-    WrapAround,
+    AlbumOrder, AlbumView, AppModel, ArtistAlbums, ArtistsList, ArtistsView, Effect, Haptics,
+    WheelClick, WrapAround,
 };
 
 /// The navigation filters of Customize's pages.
@@ -34,9 +34,16 @@ pub(crate) fn page(ui: &Ui, m: &AppModel) -> Page {
     }
     let rows = match filter {
         BROWSING => vec![
-            row("Cover Flow", "album_view", "").with_kind(RowKind::Toggle(
-                m.settings.album_view == AlbumView::CoverFlow,
-            )),
+            row(
+                "Views",
+                "choose:views",
+                format!(
+                    "{} · {}",
+                    m.settings.album_view.label(),
+                    m.settings.artists_view.label()
+                ),
+            )
+            .with_kind(RowKind::Chevron),
             row(
                 "Sort Albums",
                 "album_order",
@@ -153,6 +160,49 @@ fn choices(m: &AppModel, setting: &str) -> Option<(&'static str, Vec<Choice>)> {
         effect,
     };
     Some(match setting {
+        // How Albums and Artists look: one page for both (Browsing holds six rows).
+        "views" => {
+            let albums = [
+                "Covers in a row that turn as you go: the focused one faces you.",
+                "Record sleeves in a crate: each click tips the next one forward.",
+                "Four covers across: the focused one grows, its neighbours make room.",
+                "Covers fly toward you down a tunnel, the years floating past.",
+                "A list with small covers: quickest in a large library.",
+            ];
+            let mut all: Vec<Choice> = AlbumView::ALL
+                .iter()
+                .zip(albums)
+                .zip([
+                    "Albums: Cover Flow",
+                    "Albums: Crate",
+                    "Albums: Wall",
+                    "Albums: Tunnel",
+                    "Albums: List",
+                ])
+                .map(|((v, meaning), name)| {
+                    choice(name, meaning, s.album_view == *v, Effect::SetAlbumView(*v))
+                })
+                .collect();
+            all.extend(
+                [
+                    (ArtistsView::List, "Artists: List", "Artists as a list."),
+                    (
+                        ArtistsView::Bubbles,
+                        "Artists: Bubbles",
+                        "Each artist floats up in a bubble with a cover inside; Select pops it.",
+                    ),
+                ]
+                .map(|(v, name, meaning)| {
+                    choice(
+                        name,
+                        meaning,
+                        s.artists_view == v,
+                        Effect::SetArtistsView(v),
+                    )
+                }),
+            );
+            ("Views", all)
+        }
         "wrap_around" => (
             "Lists Wrap Around",
             [

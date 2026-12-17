@@ -139,9 +139,11 @@ class Rasterizer:
         if tex == "Solid":
             return Image.new("RGBA", (size, size), (255, 255, 255, 255))
         if tex in ("Art", "CollectionArt"):
-            return self.art_for(tex, 180)
+            return cropped(self.art_for(tex, 180), quad)
         if isinstance(tex, dict) and "Thumb" in tex:
-            return self.cover_for(tex["Thumb"], 128, rounded=not self.square_covers)
+            # A cropped strip (Bubbles' round pictures) is part of a square cover.
+            rounded = not self.square_covers and not any(quad.get("src") or [0])
+            return cropped(self.cover_for(tex["Thumb"], 128, rounded=rounded), quad)
         if tex == "Skin":
             sx, sy, sw, sh = quad["src"]
             return self.skin.crop((sx, sy, sx + sw, sy + sh))

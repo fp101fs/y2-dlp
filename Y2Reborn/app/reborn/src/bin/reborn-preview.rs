@@ -676,6 +676,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         m.settings.album_view = reborn_core::AlbumView::Grid;
         m.navigation.focus = 5;
     });
+    for (name, view) in [
+        ("08f-albums-crate", reborn_core::AlbumView::Crate),
+        ("08g-albums-wall", reborn_core::AlbumView::Wall),
+        ("08h-albums-tunnel", reborn_core::AlbumView::Tunnel),
+    ] {
+        case!(name, at(Screen::Albums, ""), move |ui, m| {
+            ui.accent = orange;
+            m.settings.album_view = view;
+            m.navigation.focus = 5;
+        });
+    }
+    case!(
+        "06b-artists-bubbles",
+        at(Screen::Artists, ""),
+        move |ui, m| {
+            ui.accent = teal;
+            m.settings.artists_view = reborn_core::ArtistsView::Bubbles;
+            m.navigation.focus = 2;
+        }
+    );
     case!(
         "08c-cover-flow-first",
         at(Screen::Albums, ""),

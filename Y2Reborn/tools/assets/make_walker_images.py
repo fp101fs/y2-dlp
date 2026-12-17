@@ -133,6 +133,8 @@ def skin_json(fps: float) -> dict:
          "color": "accent", "tracking": 2},
         {"type": "text", "x": 180, "y": 6, "w": 120, "h": 20, "text": "{playback}", "font": "R13", "color": "muted",
          "align": "center", "case": "upper"},
+        {"type": "text", "x": 274, "y": 6, "w": 56, "h": 20, "text": "{clock}", "font": "R13", "color": "muted",
+         "align": "right", "if": "has_clock"},
         {"type": "icon", "x": 336, "y": 10, "size": 14, "icon": "shuffle", "color": "accent", "if": "shuffle"},
         {"type": "icon", "x": 356, "y": 10, "size": 14, "icon": "repeat_mode", "color": "accent", "if": "repeat"},
         {"type": "icon", "x": 376, "y": 10, "size": 14, "icon": "eq", "color": "cyan", "if": "eq"},
@@ -225,6 +227,7 @@ def skin_json(fps: float) -> dict:
                 {"type": "bar", "x": 64, "y": 214, "w": 352, "h": 8, "value": "progress", "track": "track",
                  "fill": "accent", "radius": 4, "knob": "cyan", "knob_radius": 6},
             ]),
+            "keyboard": [{"type": "native", "part": "screen"}, {"type": "rect", "x": 0, "y": 0, "w": 480, "h": 32, "color": "bg"}, {"type": "rect", "x": 0, "y": 31, "w": 480, "h": 1, "color": "accent/40"}, {"type": "text", "x": 14, "y": 0, "w": 340, "h": 32, "text": "{sheet_title}", "font": "S13", "color": "accent", "case": "upper", "tracking": 2}, {"type": "text", "x": 366, "y": 0, "w": 100, "h": 32, "text": "{clock}", "font": "R13", "color": "muted", "align": "right", "if": "has_clock"}],
             "volume": overlay("OUTPUT LEVEL", [
                 {"type": "icon", "x": 64, "y": 130, "size": 28, "icon": "speaker", "color": "accent"},
                 {"type": "text", "x": 300, "y": 130, "w": 116, "h": 30, "text": "{volume}", "font": "S25",
