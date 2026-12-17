@@ -2572,11 +2572,11 @@ fn password_keyboard_types_with_buttons_and_never_draws_the_password() {
     let mut m = app(Screen::Wifi);
     select_key(&mut ui, &mut m, "ssid:Café");
     assert!(ui.keyboard.is_some());
-    // The wheel does nothing on the keyboard; Next moves, Select types.
+    // The wheel and Next move the focus, Select types.
     ui.model_action(&mut m, Action::WheelClockwise(4));
     ui.model_action(&mut m, Action::NavigateRight);
     ui.model_action(&mut m, Action::Select);
-    assert_eq!(ui.keyboard.as_ref().unwrap().text, "w");
+    assert_eq!(ui.keyboard.as_ref().unwrap().text, "y");
     // Too short for WPA: Done stays on the keyboard.
     assert_eq!(ui.model_action(&mut m, Action::ContextMenu), Effect::None);
     assert!(ui.keyboard.is_some());
@@ -5739,8 +5739,8 @@ fn the_search_page_previews_while_typing_and_folds_the_keys_into_its_results() {
     assert!(ui.search_preview(&m, &tracks, 3)[0]
         .key
         .starts_with("artist:"));
-    // The wheel folds the keys away too.
-    ui.model_action(&mut m, Action::WheelClockwise(1));
+    // Up from the top row folds the keys away.
+    ui.model_action(&mut m, Action::NavigateUp);
     assert!(ui.keyboard.is_none());
     let focus = m.navigation.focus;
     assert!(ui.rows(&m, &tracks)[focus].key.starts_with("artist:"));

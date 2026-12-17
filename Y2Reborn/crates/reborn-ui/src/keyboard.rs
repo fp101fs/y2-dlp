@@ -1,17 +1,19 @@
 //! The full-screen keyboard for Wi-Fi passwords, station search and library
 //! search (Beta 5).
 //!
-//! Driven by buttons, not the wheel (`reborn_platform::input::ActionRouter`
-//! in keyboard mode): Back, Play/Pause, Previous and Next move the focus up,
-//! down, left and right; Select types the focused key; holding Select is
-//! Done, holding Back cancels. Rows wrap, so Done is one press above the
-//! letters.
+//! Driven by buttons (`reborn_platform::input::ActionRouter` in keyboard
+//! mode): Back, Play/Pause, Previous and Next move the focus up, down, left
+//! and right; Select types the focused key; holding Select is Done, holding
+//! Back cancels. Rows wrap, so Done is one press above the letters.
+//!
+//! The wheel moves the focus too, one key per detent in reading order:
+//! along the row, then on to the next row's first key; the last key wraps
+//! to the first.
 //!
 //! The library search (Beta 8.32) is the Search page with the keys over it:
 //! its first results show above the keys as you type, and Up from the top
-//! row, a turn of the wheel or Search folds the keys away into the page.
-//! Cancel and a held Back leave the search, to the screen it was opened
-//! from (#51).
+//! row or Search folds the keys away into the page. Cancel and a held Back
+//! leave the search, to the screen it was opened from (#51).
 use crate::{
     canvas::{Canvas, Icon},
     components,
@@ -208,6 +210,23 @@ impl Keyboard {
         self.purpose == Purpose::LibrarySearch
     }
 
+    /// Move the focus `steps` keys in reading order, wrapping at the ends.
+    fn step(&mut self, steps: i32) {
+        let lens: Vec<usize> = self.rows().iter().map(Vec::len).collect();
+        let total = lens.iter().sum::<usize>() as i32;
+        let col = self.col.min(lens[self.row] - 1);
+        let at = lens[..self.row].iter().sum::<usize>() + col;
+        let mut to = (at as i32 + steps).rem_euclid(total) as usize;
+        for (row, &len) in lens.iter().enumerate() {
+            if to < len {
+                self.row = row;
+                self.col = to;
+                return;
+            }
+            to -= len;
+        }
+    }
+
     pub fn new(purpose: Purpose, text: impl Into<String>) -> Self {
         Self {
             purpose,
@@ -317,7 +336,7 @@ impl Keyboard {
         x + w / 2.
     }
 
-    /// One button press. Wheel turns never reach here (`ActionRouter`).
+    /// One button press or wheel turn (`ActionRouter`).
     pub fn action(&mut self, action: Action) -> Outcome {
         // The Back button is the Up arrow here, as the router maps it
         // (#51: a Back of its own never reaches the open keys).
@@ -326,23 +345,23 @@ impl Keyboard {
         } else {
             action
         };
-        // Up from the top row goes on into the results above the keys, and
-        // the wheel browses them; with nothing found Up wraps to Done.
-        if self.live() && self.found > 0 {
-            let up = self.row == 0 && action == Action::NavigateUp;
-            if up
-                || matches!(
-                    action,
-                    Action::WheelClockwise(_) | Action::WheelCounterClockwise(_)
-                )
-            {
-                return Outcome::Browse;
-            }
+        // Up from the top row goes on into the results above the keys;
+        // with nothing found it wraps to Done.
+        if self.live() && self.found > 0 && self.row == 0 && action == Action::NavigateUp {
+            return Outcome::Browse;
         }
         if !matches!(action, Action::NavigateUp | Action::NavigateDown) {
             self.aim = None;
         }
         match action {
+            Action::WheelClockwise(n) => {
+                self.step(i32::from(n.max(1)));
+                Outcome::Stay
+            }
+            Action::WheelCounterClockwise(n) => {
+                self.step(-i32::from(n.max(1)));
+                Outcome::Stay
+            }
             Action::NavigateLeft | Action::NavigateRight => {
                 let len = self.rows()[self.row].len();
                 self.col = if action == Action::NavigateLeft {
@@ -815,6 +834,57 @@ mod tests {
     }
 
     #[test]
+    fn the_wheel_steps_through_the_keys_in_reading_order() {
+        let mut k = kb(Purpose::Y2DlpSearch);
+        // Along the top row, then on to the next row's first key.
+        press(&mut k, &[Action::WheelClockwise(9)]);
+        assert_eq!(k.focused(), Key::Char('p'));
+        press(&mut k, &[Action::WheelClockwise(1)]);
+        assert_eq!((k.row, k.col), (1, 0));
+        assert_eq!(k.focused(), Key::Char('a'));
+        // Back across the row break, and from the first key round to Done.
+        press(&mut k, &[Action::WheelCounterClockwise(1)]);
+        assert_eq!(k.focused(), Key::Char('p'));
+        k.row = 0;
+        k.col = 0;
+        press(&mut k, &[Action::WheelCounterClockwise(1)]);
+        assert_eq!(k.focused(), Key::Done);
+        press(&mut k, &[Action::WheelClockwise(1)]);
+        assert_eq!(k.focused(), Key::Char('q'));
+        // Select types the key the wheel landed on.
+        assert_eq!(k.action(Action::Select), Outcome::Edited);
+        assert_eq!(k.text, "q");
+    }
+
+    #[test]
+    fn every_keyboard_moves_its_focus_by_wheel() {
+        for purpose in [
+            Purpose::WifiPassword {
+                ssid: "Home".into(),
+                hidden: false,
+            },
+            Purpose::WifiName,
+            Purpose::RadioSearch,
+            Purpose::Y2DlpSearch,
+            Purpose::LibrarySearch,
+            Purpose::PlaylistNew,
+            Purpose::PlaylistRename,
+            Purpose::LastFmUser,
+            Purpose::LastFmPassword {
+                username: "me".into(),
+            },
+            Purpose::DeviceName,
+        ] {
+            let mut k = kb(purpose);
+            // Library search with results too: the wheel stays on the keys.
+            k.found = 5;
+            assert_eq!(k.action(Action::WheelClockwise(3)), Outcome::Stay);
+            assert_eq!((k.row, k.col), (0, 3));
+            assert!(k.text.is_empty());
+        }
+    }
+
+    #[test]
     fn every_row_fills_the_width_and_keys_do_not_overlap() {
         for purpose in [
             Purpose::WifiPassword {
@@ -981,10 +1051,10 @@ mod tests {
         k.col = 3;
         assert_eq!(k.focused(), Key::Cancel);
         assert_eq!(k.action(Action::Select), Outcome::Cancel);
-        // The wheel never types or moves.
-        let before = (k.row, k.col, k.text.clone());
-        k.action(Action::WheelClockwise(3));
-        assert_eq!(before, (k.row, k.col, k.text.clone()));
+        // The wheel moves but never types.
+        let text = k.text.clone();
+        k.action(Action::WheelClockwise(1));
+        assert_eq!((k.row, k.col, k.text.clone()), (3, 4, text));
     }
 
     /// Renaming a playlist named with emoji (Y2Reborn #213): Delete takes a
@@ -1001,14 +1071,13 @@ mod tests {
     }
 
     #[test]
-    fn the_search_folds_into_its_results_from_the_top_row_and_with_the_wheel() {
+    fn the_search_folds_into_its_results_from_the_top_row() {
         let mut k = kb(Purpose::LibrarySearch);
         assert!(k.live());
         // Nothing found: Up from the top row wraps to the bottom keys as
-        // before, and the wheel does nothing.
+        // before.
         k.action(Action::NavigateUp);
         assert_eq!(k.row, 3);
-        assert_eq!(k.action(Action::WheelClockwise(1)), Outcome::Stay);
         k.row = 0;
         k.found = 5;
         // Results: Up from the top row goes on into them, and so does Back,
@@ -1019,9 +1088,10 @@ mod tests {
         k.row = 2;
         assert_eq!(k.action(Action::NavigateUp), Outcome::Stay);
         assert_eq!(k.row, 1);
-        // …and the wheel either way browses them.
-        assert_eq!(k.action(Action::WheelClockwise(3)), Outcome::Browse);
-        assert_eq!(k.action(Action::WheelCounterClockwise(1)), Outcome::Browse);
+        // …and the wheel moves over the keys, not into the results.
+        let col = k.col;
+        assert_eq!(k.action(Action::WheelClockwise(1)), Outcome::Stay);
+        assert_eq!((k.row, k.col), (1, col + 1));
         // Passwords and station search have no results to go to.
         let mut station = kb(Purpose::RadioSearch);
         station.found = 5;

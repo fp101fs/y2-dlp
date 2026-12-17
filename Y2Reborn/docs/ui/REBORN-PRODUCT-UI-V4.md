@@ -358,8 +358,9 @@ text out of the field, round artist covers showed grey square corners while the 
   `Moving::Scroll` (pixel offset, rows of differing heights); round covers mark
   `Moving::Corners`, so their corners take the colour under them where the gliding focus is
   now (also in Artists).
-* **Input:** `ActionRouter::set_keyboard_wheel` lets wheel turns through while the search's
-  keys are up; its buttons stay arrow keys.
+* **Input:** `ActionRouter::set_keyboard_wheel` lets wheel turns through while any keyboard is
+  up; they move the key focus in reading order (Up from the top row or Search folds the keys into
+  the results). Its buttons stay arrow keys.
 * **Skins** draw the page with their list layout: headings as dim rows, the field as "Edit
   Search". Previews `70`–`71e`.
 
