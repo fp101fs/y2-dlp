@@ -213,7 +213,7 @@ def build_userspace(PROJECT,out,source,run,public=False):
     except (OSError,ValueError): previous={}
     stale=[name for name,key in inputs.items() if previous.get(name)!=key or not any((out/'buildroot/build').glob(name+'-*'))]
     stamp.unlink(missing_ok=True) # A failed build below must not look current.
-    rebuild=['y2-connectivity','y2-gpu-check','y2-update','y2-mtp',*stale]
+    rebuild=['y2-connectivity','y2-gpu-check','y2-update','y2-mtp','y2-dlp',*stale]
     if ppd and (out/'buildroot/build').is_dir():
         # Each package's view holds copies of its dependencies: a rebuilt
         # package must also rebuild everything that depends on it.

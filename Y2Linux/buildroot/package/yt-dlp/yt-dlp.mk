@@ -4,7 +4,7 @@
 #
 ################################################################################
 
-YT_DLP_VERSION = 2025.03.31
+YT_DLP_VERSION = 2026.12.12
 YT_DLP_SITE = https://github.com/yt-dlp/yt-dlp/releases/download/$(YT_DLP_VERSION)
 YT_DLP_SOURCE = yt-dlp
 YT_DLP_LICENSE = Unlicense

@@ -286,7 +286,7 @@ class DownloadManager:
         return True, "Updating yt-dlp..."
 
     def scan_queue_file(self) -> int:
-        """Read `/mnt/sdcard/y2-dlp/queue.txt`, enqueue new URLs, and clear processed lines."""
+        """Read `/media/sd/y2-dlp/queue.txt`, enqueue new URLs, and clear processed lines."""
         qpath = Path(self.cfg.queue_file)
         if not qpath.is_file():
             return 0

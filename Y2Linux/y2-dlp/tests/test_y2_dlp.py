@@ -20,6 +20,7 @@ from y2_dlp.runner import (
     ProgressUpdate,
     SearchResult,
     build_download_cmd,
+    build_search_cmd,
     parse_progress_line,
     parse_search_json_lines,
 )
@@ -37,12 +38,12 @@ class RunnerParserTests(unittest.TestCase):
         self.assertEqual(u1.eta, "00:02")
 
         u2 = parse_progress_line(
-            "[ExtractAudio] Destination: /mnt/sdcard/Music/y2-dlp/Artist/Song.m4a"
+            "[ExtractAudio] Destination: /media/sd/Music/y2-dlp/Artist/Song.m4a"
         )
         self.assertIsNotNone(u2)
         assert u2 is not None
         self.assertEqual(u2.state, "converting")
-        self.assertEqual(u2.output_path, "/mnt/sdcard/Music/y2-dlp/Artist/Song.m4a")
+        self.assertEqual(u2.output_path, "/media/sd/Music/y2-dlp/Artist/Song.m4a")
 
         u3 = parse_progress_line(
             "[download] dQw4w9WgXcQ: has already been recorded in the archive"
@@ -93,15 +94,15 @@ class RunnerParserTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cfg.validate_output_dir("/tmp/music")
             self.assertEqual(
-                cfg.validate_output_dir("/mnt/sdcard/Music/y2-dlp"),
-                "/mnt/sdcard/Music/y2-dlp",
+                cfg.validate_output_dir("/media/sd/Music/y2-dlp"),
+                "/media/sd/Music/y2-dlp",
             )
         finally:
             if old is not None:
                 os.environ["Y2_DLP_ALLOW_ANY_OUTPUT_DIR"] = old
 
     def test_build_download_cmd_defaults(self) -> None:
-        cfg = Config(audio_format="opus", output_dir="/mnt/sdcard/Music/y2-dlp")
+        cfg = Config(audio_format="opus", output_dir="/media/sd/Music/y2-dlp")
         cmd = build_download_cmd(cfg, "https://www.youtube.com/watch?v=abc123")
         self.assertIn("-f", cmd)
         self.assertIn("bestaudio", cmd)
@@ -112,6 +113,27 @@ class RunnerParserTests(unittest.TestCase):
         self.assertIn("--no-playlist", cmd)
         self.assertIn("--download-archive", cmd)
         self.assertEqual(cmd[-1], "https://www.youtube.com/watch?v=abc123")
+
+    def _fake_yt_dlp(self, root: Path, help_text: str) -> Config:
+        ytdlp = root / "yt-dlp"
+        ytdlp.write_text(f"#!/bin/sh\necho '{help_text}'\n")
+        ytdlp.chmod(0o755)
+        qjs = root / "qjs"
+        qjs.write_text("#!/bin/sh\n")
+        qjs.chmod(0o755)
+        return Config(yt_dlp_bin=str(ytdlp), quickjs_bin=str(qjs))
+
+    def test_js_runtimes_omitted_for_old_yt_dlp(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = self._fake_yt_dlp(Path(tmp), "  --no-js  Disable js")
+            self.assertNotIn("--js-runtimes", build_search_cmd(cfg, "lofi"))
+
+    def test_js_runtimes_passed_for_new_yt_dlp(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = self._fake_yt_dlp(Path(tmp), "  --js-runtimes RUNTIME[:PATH]")
+            cmd = build_search_cmd(cfg, "lofi")
+            idx = cmd.index("--js-runtimes")
+            self.assertEqual(cmd[idx + 1], f"quickjs:{cfg.quickjs_bin}")
 
 
 class DaemonIntegrationTests(unittest.TestCase):

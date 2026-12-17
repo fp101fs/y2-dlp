@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from .config import Config
+from .config import DATA_YT_DLP_BIN, Config
 
 # Example yt-dlp progress lines:
 # [download]  42.3% of   4.50MiB at  1.23MiB/s ETA 00:02
@@ -143,6 +143,42 @@ def _has_quickjs(cfg: Config) -> bool:
     return os.path.isfile(cfg.quickjs_bin) or shutil.which("qjs") is not None
 
 
+# yt-dlp added --js-runtimes in 2025.11.12 (together with EJS). Older builds
+# reject it with "no such option", so probe `--help` once per binary (keyed by
+# path + mtime so a `yt-dlp -U` re-probes) instead of passing it blindly.
+_JS_RUNTIMES_CACHE: dict[tuple[str, float], bool] = {}
+
+
+def _supports_js_runtimes(cfg: Config) -> bool:
+    try:
+        key = (cfg.yt_dlp_bin, os.stat(cfg.yt_dlp_bin).st_mtime)
+    except OSError:
+        return False
+    cached = _JS_RUNTIMES_CACHE.get(key)
+    if cached is not None:
+        return cached
+    try:
+        proc = subprocess.run(
+            [cfg.yt_dlp_bin, "--help"],
+            capture_output=True,
+            text=True,
+            timeout=30.0,
+            check=False,
+        )
+        supported = "--js-runtimes" in proc.stdout
+    except (OSError, subprocess.TimeoutExpired):
+        supported = False
+    _JS_RUNTIMES_CACHE[key] = supported
+    return supported
+
+
+def _js_runtime_args(cfg: Config) -> list[str]:
+    if not _has_quickjs(cfg) or not _supports_js_runtimes(cfg):
+        return []
+    qjs = cfg.quickjs_bin if os.path.isfile(cfg.quickjs_bin) else shutil.which("qjs")
+    return ["--js-runtimes", f"quickjs:{qjs}"]
+
+
 def build_download_cmd(cfg: Config, url: str) -> list[str]:
     """Build the yt-dlp command for audio-only download to microSD."""
     out_dir = cfg.validate_output_dir(cfg.output_dir)
@@ -167,8 +203,7 @@ def build_download_cmd(cfg: Config, url: str) -> list[str]:
     ]
     if os.path.isfile(cfg.ffmpeg_bin):
         cmd.extend(["--ffmpeg-location", cfg.ffmpeg_bin])
-    if _has_quickjs(cfg):
-        cmd.extend(["--js-runtimes", "quickjs"])
+    cmd.extend(_js_runtime_args(cfg))
     cmd.append(url)
     return cmd
 
@@ -182,8 +217,7 @@ def build_search_cmd(cfg: Config, query: str, limit: int = 10) -> list[str]:
         "--dump-json",
         "--no-warnings",
     ]
-    if _has_quickjs(cfg):
-        cmd.extend(["--js-runtimes", "quickjs"])
+    cmd.extend(_js_runtime_args(cfg))
     return cmd
 
 
@@ -206,7 +240,19 @@ def run_search(cfg: Config, query: str, timeout: float = 25.0) -> list[SearchRes
 
 
 def run_self_update(cfg: Config, timeout: float = 60.0) -> tuple[bool, str]:
-    """Run `yt-dlp -U` and return (ok, summary_line)."""
+    """Run `yt-dlp -U` and return (ok, summary_line).
+
+    The image's /usr/bin/yt-dlp sits on the read-only rootfs, so first copy it
+    to the writable /data/y2-dlp/yt-dlp and update that copy instead.
+    """
+    if not os.access(cfg.yt_dlp_bin, os.W_OK) and cfg.yt_dlp_bin != DATA_YT_DLP_BIN:
+        try:
+            Path(DATA_YT_DLP_BIN).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(cfg.yt_dlp_bin, DATA_YT_DLP_BIN)
+            os.chmod(DATA_YT_DLP_BIN, 0o755)
+            cfg.yt_dlp_bin = DATA_YT_DLP_BIN
+        except OSError as exc:
+            return False, f"Cannot make writable yt-dlp copy: {exc}"
     try:
         proc = subprocess.run(
             [cfg.yt_dlp_bin, "-U"],
@@ -249,6 +295,10 @@ def run_download(
     on_spawn: Callable[[subprocess.Popen[str]], None] | None = None,
 ) -> tuple[int, str]:
     """Execute yt-dlp download, streaming progress updates via callback."""
+    try:
+        cfg.require_sd_mounted()
+    except ValueError as exc:
+        return 1, f"ERROR: {exc}"
     Path(cfg.output_dir).mkdir(parents=True, exist_ok=True)
     Path(cfg.archive_path).parent.mkdir(parents=True, exist_ok=True)
     cmd = build_download_cmd(cfg, url)

@@ -1,14 +1,30 @@
 #!/bin/sh
 # y2-dlp background downloader daemon.
 # Starts after S41y2-connectivity (Wi-Fi/Bluetooth) and before S90reborn.
-# Never touches audio hardware or radios; writes media strictly to /mnt/sdcard.
+# Never touches audio hardware or radios; writes media strictly to /media/sd.
 
 DAEMON=/usr/bin/y2-dlp-daemon
+# A newer copy pushed by scripts/install-runtime-ssh.sh wins over the image.
+[ -x /data/y2-dlp/y2-dlp-daemon ] && DAEMON=/data/y2-dlp/y2-dlp-daemon
 PIDFILE=/run/y2-dlp/daemon.pid
 
 case "$1" in
  start)
     [ ! -e /data/system/platform/maintenance-pending ] || exit 0
+    # Developer convenience: a public key dropped at /media/sd/y2-dlp/authorized_keys
+    # is imported once for USB-only SSH (10.42.0.1), then removed from the card.
+    # Physical access already allows full reflashing, so this grants nothing new.
+    KEYDROP=/media/sd/y2-dlp/authorized_keys
+    KEYS=/data/ssh/authorized_keys.d/authorized_keys
+    if mountpoint -q /media/sd && [ -f "$KEYDROP" ] && [ ! -L "$KEYDROP" ]; then
+        (umask 077; mkdir -p /data/ssh/authorized_keys.d
+         grep -E '^(ssh-(ed25519|rsa)|ecdsa-sha2-nistp(256|384|521)) ' "$KEYDROP" | while read -r line; do
+             grep -qxF "$line" "$KEYS" 2>/dev/null || printf '%s\n' "$line" >> "$KEYS"
+         done
+         chmod 600 "$KEYS" 2>/dev/null)
+        rm -f "$KEYDROP"
+        echo 'y2-dlp: imported SSH key from microSD' > /dev/kmsg
+    fi
     [ -x "$DAEMON" ] || exit 0
     mkdir -p /run/y2-dlp
     chmod 755 /run/y2-dlp

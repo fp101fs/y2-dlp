@@ -12,6 +12,10 @@ on:
       - "Y2Reborn/**"
       - ".github/workflows/build-y2-dlp.yml"
 
+permissions:
+  contents: read
+  actions: write # prune superseded Buildroot output caches
+
 jobs:
   build-y2-image:
     runs-on: ubuntu-latest
@@ -88,6 +92,21 @@ jobs:
           restore-keys: |
             y2-dlp-br-
 
+      # Incremental builds: restore the whole Buildroot output tree (per-package
+      # dirs + stamps) so only changed packages rebuild (~minutes, not ~30 min).
+      # Keyed on lock + defconfig: Buildroot does not rebuild packages whose
+      # options changed, so a defconfig edit starts a clean (~30 min) tree.
+      - name: Restore Buildroot output tree (incremental build)
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            Y2Linux/out/y2-build/buildroot
+            !Y2Linux/out/y2-build/buildroot/images
+            !Y2Linux/out/y2-build/buildroot/legal-info
+          key: y2-dlp-brout-${{ hashFiles('Y2Linux/buildroot/inputs.lock.json', 'Y2Linux/buildroot/configs/y2_production_defconfig') }}-${{ github.run_id }}
+          restore-keys: |
+            y2-dlp-brout-${{ hashFiles('Y2Linux/buildroot/inputs.lock.json', 'Y2Linux/buildroot/configs/y2_production_defconfig') }}-
+
       - name: Prepare Linux 6.18.56 UAPI headers (for y2-mtp openat2/unistd-eabi)
         working-directory: Y2Linux
         run: |
@@ -123,6 +142,27 @@ jobs:
             Y2Linux/.cache/buildroot-dl
             Y2Linux/.cache/ccache
           key: y2-dlp-br-${{ hashFiles('Y2Linux/buildroot/configs/y2_production_defconfig', 'Y2Linux/buildroot/inputs.lock.json') }}-${{ github.run_id }}
+
+      - name: Save Buildroot output tree
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            Y2Linux/out/y2-build/buildroot
+            !Y2Linux/out/y2-build/buildroot/images
+            !Y2Linux/out/y2-build/buildroot/legal-info
+          key: y2-dlp-brout-${{ hashFiles('Y2Linux/buildroot/inputs.lock.json', 'Y2Linux/buildroot/configs/y2_production_defconfig') }}-${{ github.run_id }}
+
+      - name: Prune superseded caches (stay under 10 GB repo limit)
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for prefix in y2-dlp-brout- y2-dlp-br-; do
+            gh cache list -R "$GITHUB_REPOSITORY" --key "$prefix" --sort created_at --order desc --limit 100 --json id -q '.[1:][].id' \
+              | xargs -r -n1 gh cache delete -R "$GITHUB_REPOSITORY" || true
+          done
+          gh cache list -R "$GITHUB_REPOSITORY"
 
       - name: Upload Buildroot logs on failure
         if: failure()

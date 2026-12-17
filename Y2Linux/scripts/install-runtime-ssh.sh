@@ -2,7 +2,7 @@
 # Fast runtime installer for y2-dlp over SSH (no Y2ROOT.img rebuild required).
 #
 # Deploys y2-dlp to /data/y2-dlp (writable Y2DATA partition) and initializes
-# /mnt/sdcard/y2-dlp and /mnt/sdcard/Music/y2-dlp so media is NEVER written to
+# /media/sd/y2-dlp and /media/sd/Music/y2-dlp so media is NEVER written to
 # internal eMMC. Also fetches the platform-independent yt-dlp zipapp if missing.
 #
 # Usage:
@@ -34,10 +34,10 @@ echo "[1/5] Preparing remote directories on $TARGET..."
 ssh "${SSH_OPTS[@]}" "$TARGET" "
     set -e
     mkdir -p '$REMOTE_APP/y2_dlp' /run/y2-dlp
-    if [ -d /mnt/sdcard ]; then
-        mkdir -p /mnt/sdcard/y2-dlp /mnt/sdcard/Music/y2-dlp
+    if [ -d /media/sd ]; then
+        mkdir -p /media/sd/y2-dlp /media/sd/Music/y2-dlp
     else
-        echo 'WARNING: /mnt/sdcard not mounted; mount microSD before downloading.' >&2
+        echo 'WARNING: /media/sd not mounted; mount microSD before downloading.' >&2
     fi
 "
 
@@ -45,19 +45,20 @@ echo "[2/5] Copying y2-dlp daemon and CLI to $REMOTE_APP..."
 tar -C "$SRC_DIR" -cf - y2_dlp y2-dlp-daemon y2-dlp \
     | ssh "${SSH_OPTS[@]}" "$TARGET" "tar -C '$REMOTE_APP' -xf - && chmod +x '$REMOTE_APP/y2-dlp-daemon' '$REMOTE_APP/y2-dlp'"
 
-echo "[3/5] Ensuring yt-dlp zipapp is installed..."
-ssh "${SSH_OPTS[@]}" "$TARGET" "
-    set -e
-    if [ -x /usr/bin/yt-dlp ]; then
-        echo 'Using image-installed /usr/bin/yt-dlp'
-    elif [ -x '$REMOTE_APP/yt-dlp' ]; then
-        echo 'Using existing $REMOTE_APP/yt-dlp'
-    else
-        echo 'Downloading yt-dlp zipapp to $REMOTE_APP/yt-dlp...'
-        curl -fsSL '$YT_DLP_URL' -o '$REMOTE_APP/yt-dlp'
-        chmod +x '$REMOTE_APP/yt-dlp'
-    fi
-"
+echo "[3/5] Ensuring an up-to-date yt-dlp zipapp in $REMOTE_APP (writable, wins over /usr/bin)..."
+# Download on the Mac (the Y2 may lack CA certs/curl) and stream it over SSH.
+YT_CACHE="${TMPDIR:-/tmp}/y2-dlp-yt-dlp"
+if [ ! -s "$YT_CACHE" ] || [ -n "${YT_DLP_REFRESH:-}" ]; then
+    curl -fsSL "$YT_DLP_URL" -o "$YT_CACHE.part" && mv "$YT_CACHE.part" "$YT_CACHE"
+fi
+LOCAL_VER=$(python3 "$YT_CACHE" --version 2>/dev/null || echo unknown)
+REMOTE_VER=$(ssh "${SSH_OPTS[@]}" "$TARGET" "[ -x '$REMOTE_APP/yt-dlp' ] && '$REMOTE_APP/yt-dlp' --version 2>/dev/null || echo none")
+if [ "$LOCAL_VER" != "$REMOTE_VER" ]; then
+    echo "Installing yt-dlp $LOCAL_VER (device had: $REMOTE_VER)"
+    ssh "${SSH_OPTS[@]}" "$TARGET" "cat > '$REMOTE_APP/yt-dlp.new' && chmod 755 '$REMOTE_APP/yt-dlp.new' && mv '$REMOTE_APP/yt-dlp.new' '$REMOTE_APP/yt-dlp'" < "$YT_CACHE"
+else
+    echo "yt-dlp $REMOTE_VER already current"
+fi
 
 echo "[4/5] Checking target runtime prerequisites (python3, ffmpeg, Wi-Fi/BT intact)..."
 ssh "${SSH_OPTS[@]}" "$TARGET" "
@@ -74,9 +75,7 @@ ssh "${SSH_OPTS[@]}" "$TARGET" "
     PIDFILE=/run/y2-dlp/daemon.pid
     start-stop-daemon -K -p \"\$PIDFILE\" 2>/dev/null || true
     rm -f /run/y2-dlp/control.sock
-    YT_BIN=/usr/bin/yt-dlp
-    [ -x \"\$YT_BIN\" ] || YT_BIN='$REMOTE_APP/yt-dlp'
-    Y2_DLP_BIN=\"\$YT_BIN\" Y2_DLP_PORT='$Y2_PORT' \
+    Y2_DLP_BIN='$REMOTE_APP/yt-dlp' Y2_DLP_PORT='$Y2_PORT' \
         start-stop-daemon -S -b -m -p \"\$PIDFILE\" -x '$REMOTE_APP/y2-dlp-daemon'
     sleep 1
     '$REMOTE_APP/y2-dlp' status

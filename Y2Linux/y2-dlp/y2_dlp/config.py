@@ -9,10 +9,13 @@ from pathlib import Path
 from typing import Any
 
 VALID_FORMATS = ("m4a", "opus", "mp3")
-DEFAULT_SDCARD_ROOT = "/mnt/sdcard"
-DEFAULT_OUTPUT_DIR = "/mnt/sdcard/Music/y2-dlp"
-DEFAULT_STATE_DIR = "/mnt/sdcard/y2-dlp"
+DEFAULT_SDCARD_ROOT = "/media/sd"
+DEFAULT_OUTPUT_DIR = "/media/sd/Music/y2-dlp"
+DEFAULT_STATE_DIR = "/media/sd/y2-dlp"
 DEFAULT_RUN_DIR = "/run/y2-dlp"
+# Writable copy on the Y2DATA partition; `yt-dlp -U` cannot replace the
+# image-installed /usr/bin/yt-dlp, so updates land here and win over it.
+DATA_YT_DLP_BIN = "/data/y2-dlp/yt-dlp"
 
 
 @dataclass
@@ -44,6 +47,14 @@ class Config:
                     f"Refusing to write media outside microSD ({sd_root}): {cleaned}"
                 )
         return cleaned
+
+    def require_sd_mounted(self) -> None:
+        """Without a card, /media/sd is a bare rootfs directory: never download there."""
+        if os.environ.get("Y2_DLP_ALLOW_ANY_OUTPUT_DIR") == "1":
+            return
+        sd_root = os.path.normpath(os.environ.get("Y2_DLP_SDCARD_ROOT", DEFAULT_SDCARD_ROOT))
+        if not os.path.ismount(sd_root):
+            raise ValueError(f"No microSD card mounted at {sd_root}")
 
     def validate_format(self, audio_format: str) -> str:
         fmt = audio_format.strip().lower()
@@ -86,6 +97,8 @@ class Config:
             cfg.output_dir = cfg.validate_output_dir(env_out)
         if env_bin := os.environ.get("Y2_DLP_BIN"):
             cfg.yt_dlp_bin = env_bin
+        elif os.access(DATA_YT_DLP_BIN, os.X_OK):
+            cfg.yt_dlp_bin = DATA_YT_DLP_BIN
         if env_ff := os.environ.get("Y2_DLP_FFMPEG"):
             cfg.ffmpeg_bin = env_ff
         if env_port := os.environ.get("Y2_DLP_PORT"):

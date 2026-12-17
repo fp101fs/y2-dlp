@@ -4,14 +4,14 @@ On-device `yt-dlp` audio downloader with a native click-wheel UI and LAN Phone D
 
 ## Features
 
-- **Audio-Only Downloads on microSD:** Runs `/usr/bin/yt-dlp` + `/usr/bin/ffmpeg` + `/usr/bin/ffprobe` (`-f bestaudio -x --audio-format m4a --embed-metadata --embed-thumbnail --no-playlist`) with duplicate prevention (`/mnt/sdcard/y2-dlp/archive.txt`). Refuses to write media outside `/mnt/sdcard` so internal eMMC stays safe.
+- **Audio-Only Downloads on microSD:** Runs `/usr/bin/yt-dlp` + `/usr/bin/ffmpeg` + `/usr/bin/ffprobe` (`-f bestaudio -x --audio-format m4a --embed-metadata --embed-thumbnail --no-playlist`) with duplicate prevention (`/media/sd/y2-dlp/archive.txt`). Refuses to write media outside `/media/sd` so internal eMMC stays safe.
 - **Native Click-Wheel UI (`Y2Reborn`):** Adds a **y2-dlp** entry to the Home menu with 4 screens:
   1. **Downloads / Queue** — Active track progress bar, percentage, speed, and ETA; Center on failed = Retry, Hold Select = Cancel, Play/Pause = Pause/Resume queue.
   2. **Search YouTube** — Click-wheel keyboard → top 10 results (title, duration, channel) → Center to enqueue.
   3. **Phone Drop (Wi-Fi)** — Displays the Y2's LAN IP (`http://<ip>:8080`), a scannable QR code, and a **Scan `queue.txt`** action.
   4. **Settings** — Output format (`m4a` / `opus` / `mp3`), microSD output directory, and **Update `yt-dlp`** (`yt-dlp -U`).
 - **Zero-Dependency LAN Companion Web UI (port `8080`):** Open `http://<y2-ip>:8080` from any phone or laptop on the same Wi-Fi to paste URLs, search YouTube, or monitor the download queue.
-- **File-Based Queue Fallback:** Drop one URL per line into `/mnt/sdcard/y2-dlp/queue.txt` and `y2-dlp-daemon` automatically enqueues them.
+- **File-Based Queue Fallback:** Drop one URL per line into `/media/sd/y2-dlp/queue.txt` and `y2-dlp-daemon` automatically enqueues them.
 - **Wi-Fi & Bluetooth Intact:** Preserves Y2Linux's native Wi-Fi (`wpa_supplicant`, `y2-connectivity`) and Bluetooth (`bluez5-utils`, `bluez-alsa` strictly on SBC/AAC/LDAC with `--disable-mp3lame`, `dbus`). `S85y2-dlp` starts after connectivity and never touches radios or audio devices.
 
 ## Repository Layout
@@ -90,11 +90,29 @@ Use **Download Only** mode with `y2-dlp-first-install/MT6582_Android_scatter.txt
 
 ## Fast Runtime Updates Over SSH (No Image Rebuild)
 
-For `y2-dlp` Python daemon or LAN Web UI edits:
+For `y2-dlp` Python daemon or LAN Web UI edits (~3 s). SSH listens **only on USB**
+(`10.42.0.1`, Y2 plugged into the Mac) and only once a public key is provisioned.
+
+One-time key setup: copy your public key to the microSD card as
+`y2-dlp/authorized_keys` (e.g. `cp ~/.ssh/id_rsa.pub /Volumes/<SD>/y2-dlp/authorized_keys`).
+On next boot the Y2 imports it into `/data/ssh/authorized_keys.d/` and deletes it from the card.
+
 ```bash
 cd Y2Linux
-./scripts/install-runtime-ssh.sh root@<y2-wifi-ip>
+./scripts/install-runtime-ssh.sh root@10.42.0.1
 ```
+
+This also installs the latest yt-dlp zipapp to `/data/y2-dlp/yt-dlp` (writable, so
+`yt-dlp -U` from the UI works), which the daemon prefers over the image's `/usr/bin/yt-dlp`.
+The init script likewise prefers an SSH-pushed `/data/y2-dlp/y2-dlp-daemon`, so pushes survive reboots.
+
+## Incremental Image Builds (CI)
+
+The workflow caches the whole Buildroot output tree (`Y2Linux/out/y2-build/buildroot`,
+keyed on `inputs.lock.json` + `y2_production_defconfig`). A push that changes only local
+packages (y2-dlp, Reborn, a package `.mk` version bump, overlays) rebuilds just those packages.
+Editing the defconfig or lock starts a clean ~30 min build. Older cache entries are pruned
+automatically to stay under GitHub's 10 GB cache limit.
 
 ## Running Tests Locally
 
