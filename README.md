@@ -74,8 +74,13 @@ Short version for humans and AI agents. Details: [Releases](#releases-prebuilt-i
   (`--rootfs-only`, ~1.5 min). Wi-Fi, Bluetooth, `/data` and SSH keys are kept.
 - **(b) First install** from stock Android/Rockbox: full flash, then activate Wi-Fi/Bluetooth (step 7).
 
+**Easiest:** paste this into Terminal on a Mac and follow what it says. It does steps 1–6 for you:
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/fp101fs/y2-dlp/main/Y2Linux/scripts/flash-y2.sh)
+```
+
 You need: a Mac with **Innioasis Updater.app** installed in `/Applications`
-(it bundles the Python + `mtkclient` the flasher uses), `gh` logged in to GitHub, a USB data
+(it bundles the Python + `mtkclient` the flasher uses), a USB data
 cable, and a microSD card in the Y2. On Windows/Linux, use SP Flash Tool instead of steps 3–5
 (see [Windows / Linux](#windows--linux-sp-flash-tool-v52032)).
 
@@ -83,8 +88,9 @@ cable, and a microSD card in the Y2. On Windows/Linux, use SP Flash Tool instead
    [latest release](https://github.com/fp101fs/y2-dlp/releases)):
    ```bash
    V=0.2.6
-   gh release download y2-dlp-v$V --repo fp101fs/y2-dlp -D ./release
-   cd ./release
+   mkdir -p ./release && cd ./release
+   U=https://github.com/fp101fs/y2-dlp/releases/download/y2-dlp-v$V
+   curl -fL -O $U/SHA256SUMS -O $U/y2-dlp-$V-first-install.zip
    shasum -a 256 -c SHA256SUMS                 # expect: y2-dlp-$V-first-install.zip: OK
    unzip -q y2-dlp-$V-first-install.zip
    (cd y2-dlp-first-install && shasum -a 256 -c SHA256SUMS)   # expect: every line OK

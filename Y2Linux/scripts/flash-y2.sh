@@ -6,14 +6,16 @@
 #   bash flash-y2.sh --first-install  # Y2 runs stock firmware or Rockbox: full flash
 #   bash flash-y2.sh --version 0.2.6  # a given release instead of the latest
 #
-# Downloads the release with the GitHub CLI, checks its SHA-256 sums, runs
+# Downloads the release from GitHub, checks its SHA-256 sums, runs
 # flash-mtk-macos.py (pinned to the same release) with its output in a log
 # file, and tells you what to do with the Y2 at each moment.
 
 set -u
 
 REPO="fp101fs/y2-dlp"
-README="https://github.com/$REPO#flashing-your-innioasis-y2"
+GH="https://github.com/$REPO"
+RAW="https://raw.githubusercontent.com/$REPO"
+README="$GH#flashing-your-innioasis-y2"
 APP="/Applications/Innioasis Updater.app"
 PY="${Y2_PYTHON:-$APP/Contents/Resources/python/bin/python3.11}"
 MTK="$APP/Contents/Resources/app/vendor/mtkclient"
@@ -132,35 +134,27 @@ step 1 "Check this Mac"
 ok "macOS"
 
 [ -x "$PY" ] && [ -d "$MTK" ] || fail "Innioasis Updater is not installed." \
-  "It brings the Python and mtkclient this flasher uses." \
-  "Install Innioasis Updater into /Applications, then run this again."
+  "This uses the tools inside Innioasis's own Y2 updater app." \
+  "Install Innioasis Updater in your Applications folder, then run this again."
 ok "Innioasis Updater"
 
-command -v gh >/dev/null || fail "The GitHub CLI (gh) is not installed." \
-  "Install it, sign in, then run this again:" "" \
-  "  brew install gh" "  gh auth login"
-gh auth status >/dev/null 2>&1 || fail "The GitHub CLI is not signed in." \
-  "Sign in, then run this again:" "" "  gh auth login"
-ok "GitHub CLI, signed in"
-
 if [ -z "$VERSION" ]; then
-  run "Finding the latest release…" gh release view --repo "$REPO" --json tagName -q .tagName \
-    || fail "Can't read releases of $REPO." "GitHub said: $RUN_OUT" \
-            "Check your internet connection and that your GitHub account can see the repo."
+  run "Finding the newest y2-dlp…" curl -fsSLI -o /dev/null -w '%{url_effective}' "$GH/releases/latest" \
+    || fail "Can't reach GitHub." "Check that this Mac is online, then run this again."
   VERSION="${RUN_OUT##*y2-dlp-v}"
 fi
 TAG="y2-dlp-v$VERSION"
-ok "Release: y2-dlp $VERSION"
+ok "Newest y2-dlp: $VERSION"
 
 # --------------------------------------------------------- 2. choose mode ----
 step 2 "Choose what to flash"
 
 if [ -z "$MODE" ]; then
-  printf '    %s1  Update%s          The Y2 already runs y2-dlp or Y2Linux.\n' "$B" "$R"
-  say "                  Writes the system only, about 2 minutes."
+  printf '    %s1  Update%s          Your Y2 already has y2-dlp (Home shows Add Music).\n' "$B" "$R"
+  say "                  Takes about 2 minutes."
   say "                  Keeps Wi-Fi, Bluetooth, your music and settings."
-  printf '\n    %s2  First install%s   The Y2 runs the stock Innioasis firmware or Rockbox.\n' "$B" "$R"
-  say "                  Writes everything, about 6 minutes."
+  printf '\n    %s2  First install%s   Your Y2 still has its original Innioasis software or Rockbox.\n' "$B" "$R"
+  say "                  Takes about 6 minutes."
   say "                  Wi-Fi and Bluetooth need one extra step afterwards."
   printf '\n'
   while [ -z "$MODE" ]; do
@@ -191,28 +185,28 @@ say "Folder: $DIR"
 if [ -f "$DIR/$ZIP" ] && (cd "$DIR" && shasum -a 256 -c SHA256SUMS >/dev/null 2>&1); then
   ok "Already downloaded"
 else
-  run "Downloading $ZIP…" gh release download "$TAG" --repo "$REPO" -D "$DIR" --clobber \
-      -p "$ZIP" -p SHA256SUMS \
-    || fail "Download failed." "GitHub said: $RUN_OUT"
-  ok "Downloaded $ZIP"
+  run "Downloading y2-dlp $VERSION (about 90 MB)…" sh -c 'cd "$1" &&
+      curl -fsSL -o SHA256SUMS "$2/SHA256SUMS" && curl -fsSL -o "$3" "$2/$3"' \
+      _ "$DIR" "$GH/releases/download/$TAG" "$ZIP" \
+    || fail "The download failed." "Check that this Mac is online, then run this again."
+  ok "Downloaded"
   (cd "$DIR" && shasum -a 256 -c SHA256SUMS >/dev/null 2>&1) \
-    || fail "The download is damaged (its SHA-256 sum does not match)." \
+    || fail "The download arrived damaged." \
             "Delete $DIR and run this again."
 fi
-ok "Download checked (SHA-256)"
+ok "Download checked: complete and undamaged"
 
 rm -rf "$PKG"
 run "Unpacking…" unzip -oq "$DIR/$ZIP" -d "$DIR" || fail "Can't unpack $ZIP." "$RUN_OUT"
 (cd "$PKG" && shasum -a 256 -c SHA256SUMS >/dev/null 2>&1) \
-  || fail "An image inside the zip is damaged (SHA-256 mismatch)." \
+  || fail "A file inside the download is damaged." \
           "Delete $DIR and run this again."
-ok "Images checked (SHA-256)"
+ok "Files checked"
 
-run "Downloading the flasher…" sh -c 'gh api "repos/$1/contents/Y2Linux/scripts/flash-mtk-macos.py?ref=$2" \
-      -H "Accept: application/vnd.github.raw" > "$3"' _ "$REPO" "$TAG" "$FLASHER" \
+run "Getting the flashing tool…" curl -fsSL -o "$FLASHER" "$RAW/$TAG/Y2Linux/scripts/flash-mtk-macos.py" \
   && grep -q 'FLASH COMPLETE' "$FLASHER" \
-  || fail "Can't download flash-mtk-macos.py for $TAG." "$RUN_OUT"
-ok "Flasher for $TAG"
+  || fail "Can't download the flashing tool." "Check that this Mac is online, then run this again."
+ok "Flashing tool ready"
 
 # ------------------------------------------------------- 4. unplug ----
 step 4 "Unplug the Y2"
@@ -231,7 +225,7 @@ ARGS=(--pkg "$PKG"); [ "$MODE" = update ] && ARGS+=(--rootfs-only)
 FPID=$!
 caffeinate -i -w "$FPID" >/dev/null 2>&1 &
 STAGE=waiting
-ok "Flasher started. Log: $LOG"
+ok "Ready and waiting for the Y2"
 
 todo "Turn the Y2 off: hold Power for 10–15 seconds until the screen goes dark."
 todo "Then plug it into this Mac. Don't press any button."
@@ -246,12 +240,11 @@ while kill -0 "$FPID" 2>/dev/null; do
   if has '=== Flashing'; then
     if [ "$STAGE" != writing ]; then
       STAGE=writing
-      ok "Y2 connected and checked (ANDROID! headers found)"
+      ok "Y2 connected and checked"
       say "${B}Writing. Leave the Y2 plugged in until this says it's done.${R}"
       printf '\n'
     fi
     n=$(grep -c '^=== Flashing' "$LOG")
-    name=$(grep '^=== Flashing' "$LOG" | tail -n 1 | sed 's/^=== Flashing \([A-Z]*\) (\([^,]*\), \([^)]*\)).*/\2 (\3)/')
     while [ "$done_imgs" -lt "$(grep -c '^=== .* OK ===$' "$LOG")" ]; do
       done_imgs=$(( done_imgs + 1 ))
       ok "Written $done_imgs of $IMAGES"
@@ -260,10 +253,10 @@ while kill -0 "$FPID" 2>/dev/null; do
     p=${pct%%.*}; p=${p:-0}
     filled=$(( p * 20 / 100 ))
     bar="$(printf '%*s' "$filled" '' | tr ' ' '█')$(printf '%*s' $(( 20 - filled )) '' | tr ' ' '░')"
-    status "Writing $n of $IMAGES: $name  $bar ${pct:-0%}"
+    status "Writing part $n of $IMAGES  $bar ${pct:-0%}"
   elif has 'Device detected'; then
     [ "$seen" = detected ] || { ok "Y2 found"; seen=detected; }
-    status "Talking to the Y2 and checking its layout…  $(clock "$t")"
+    status "Checking the Y2…  $(clock "$t")"
   else
     status "Waiting for the Y2…  $(clock "$t")"
     if [ "$t" -ge 75 ] && [ "$hinted" = 0 ]; then
@@ -282,8 +275,8 @@ STAGE=done
 if [ "$rc" -ne 0 ] || ! has 'FLASH COMPLETE!'; then
   printf '%s' "$CLR"
   if has 'ABORTING'; then
-    fail "Stopped before writing: the Y2's layout is not what this flasher expects." \
-      "Nothing was written. Its BOOTIMG/RECOVERY did not start with ANDROID!." \
+    fail "Stopped before writing: this Y2's storage isn't laid out as expected." \
+      "Nothing was written, so the Y2 is unchanged." \
       "Unplug the Y2 and hold Power 10–15 s to restart it. Ask for help with the log:" "$LOG"
   fi
   printf '  %s✗ The flasher stopped with an error (exit %s).%s\n\n' "$RED" "$rc" "$R"
@@ -302,7 +295,7 @@ if [ "$rc" -ne 0 ] || ! has 'FLASH COMPLETE!'; then
   exit 1
 fi
 while [ "$done_imgs" -lt "$IMAGES" ]; do done_imgs=$(( done_imgs + 1 )); ok "Written $done_imgs of $IMAGES"; done
-has 'readback verified' && ok "First image read back, matches byte for byte"
+has 'readback verified' && ok "Written data read back and checked"
 ok "${B}Flash complete${R} in $(clock $(( SECONDS - start )))"
 
 # ------------------------------------------------------- 6. start up ----
@@ -324,4 +317,6 @@ fi
 printf '\n  %sCheck it worked%s\n\n' "$B" "$R"
 say "On the Y2: Home → Add Music → Phone Drop shows a web address."
 say "Open it on a phone or laptop on the same Wi-Fi to add music."
-printf '\n  %s✓ All done.%s Log: %s\n\n' "$GRN" "$R" "$LOG"
+printf '\n  %s✓ All done.%s\n' "$GRN" "$R"
+say "A record of this flash is in $LOG"
+printf '\n'
