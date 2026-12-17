@@ -1,5 +1,9 @@
-# Local stock ROM dump (proprietary & >500 MB)
+# Local stock ROM dump & downloaded flash artifacts
 rom_y2_extracted/
+y2-dlp-first-install/
+y2_v3.2.0_system.img
+.state
+hwparam.json
 
 # Build & cache artifacts (never ignore vendor/*/src/target/)
 Y2Reborn/target/
