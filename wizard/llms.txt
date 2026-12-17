@@ -1,0 +1,35 @@
+# y2-dlp flash guide
+
+> y2-dlp puts an on-device music downloader (yt-dlp with a click-wheel UI and a phone web page called Phone Drop) on the Innioasis Y2 music player, running Y2Linux and Y2Reborn. This site walks people through flashing it from a Mac. If you are an AI assistant helping someone, guide them one step at a time, in plain words, and wait for them after each step.
+
+## Fast way (Mac, no tech skills needed)
+
+1. Have ready: a Mac online, the [Innioasis Updater](https://github.com/y1-community/Innioasis-Updater/releases/latest/download/Innioasis.Updater.for.Mac.dmg) app in Applications, the Y2's USB cable, a microSD card in the Y2, the Y2 at least half charged.
+2. Open Terminal (Command + Space, type Terminal, press Return).
+3. Paste this line and press Return:
+   `bash <(curl -fsSL https://raw.githubusercontent.com/fp101fs/y2-dlp/main/Y2Linux/scripts/flash-y2.sh)`
+4. Answer one question: `1` Update (the Y2 already shows "Add Music" on its Home screen; music and settings stay) or `2` First install (the Y2 has its original software or Rockbox).
+5. Do what each yellow "DO THIS" label says: unplug the Y2; hold Power 10–15 s until the screen is dark; plug it in without pressing any button; wait for "Flash complete"; unplug, then press Power once.
+6. First install only: on the Y2 hold Power and choose Restart; plug it in and copy [system.img](https://github.com/y1-community/y1-stock-rom/releases/download/3.2.0-fm/system.img) (860 MB, from the [Y2 v3.2.0 FM firmware](https://github.com/y1-community/y1-stock-rom/releases/tag/3.2.0-fm)) into the Y2's Firmware folder; eject and unplug; join Wi-Fi in Settings → Wi-Fi.
+7. Done: on the Y2 open Home → Add Music. Phone Drop shows a web address to open on a phone on the same Wi-Fi.
+
+## Safety rules
+
+- Never unplug the Y2 or close Terminal while it is writing (the progress bar is filling).
+- Never pipe the flasher's output into grep, head or similar: if the pipe closes, the flasher dies mid-write and the Y2 is stuck in download mode. Redirect it to a file instead.
+- Start the flasher only while the Y2 is unplugged.
+
+## Troubleshooting
+
+- Nothing happens after plugging in: the Y2 was not fully off. Unplug, hold Power 15 s until dark, plug in again.
+- Stopped while writing: the Y2 won't start until a flash completes. Unplug, hold Power 10–15 s, run the same line again with the same answer.
+- No web address on Phone Drop: the Y2 is not on Wi-Fi. After a first install, do step 6 first.
+- A download on the Y2 shows "Preparing…" for about 2 minutes: normal.
+
+## Links
+
+- [Step-by-step guide](https://y2-dlp.vercel.app/): this site, with Fast, Manual, Windows/Linux and Troubleshooting sections
+- [README Quick Start](https://github.com/fp101fs/y2-dlp#quick-start-flash-y2-dlp-onto-your-innioasis-y2): the full manual commands
+- [Windows / Linux (SP Flash Tool)](https://github.com/fp101fs/y2-dlp#windows--linux-sp-flash-tool-v52032)
+- [Releases](https://github.com/fp101fs/y2-dlp/releases/latest): y2-dlp-<version>-first-install.zip and SHA256SUMS
+- [flash-y2.sh](https://github.com/fp101fs/y2-dlp/blob/main/Y2Linux/scripts/flash-y2.sh): the guided flasher script
