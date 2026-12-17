@@ -277,10 +277,19 @@ image's `/usr/lib/y2-dlp`.
   3-s poll in 13–51 ms through the challenge solve, and a 5-min song finished in ~2.4 min
   (0.2.1: ~3.7 min, part of it asleep). Suspends
   show as `PM: suspend entry (deep)` in `/data/logs/system.log` (logged at resume).
-- **Tags.** An ordinary YouTube upload is tagged with the video title as both artist and
-  track and no album; YouTube Music tracks keep their real artist/track/album. The rules
-  are in `y2_dlp/metadata.py`, run by the yt-dlp plugin `yt_dlp_plugins/postprocessor/y2meta.py`
-  (`--plugin-dirs`, yt-dlp ≥ 2025.02). Files go to `Music/y2-dlp/<artist or channel>/`.
+- **Tags.** YouTube Music tracks keep their real artist/track/album. An ordinary upload
+  titled "Artist - Song" is split at the first dash (– and — too) into artist and track,
+  with noise like "(Official Music Video)", "[HD]" or " - Official Audio" dropped; a
+  "Full Album"/"Full EP"/"Full CD" upload also gets that name as album. Any other upload has
+  the video title as both artist and track and no album. The rules are in
+  `y2_dlp/metadata.py`, run by the yt-dlp plugin `yt_dlp_plugins/postprocessor/y2meta.py`
+  (`--plugin-dirs`, yt-dlp ≥ 2025.02). Files are named after the video title and go to
+  `Music/y2-dlp/<artist, or channel>/`.
+- **Fixing older downloads:** `y2-dlp retag` lists how files downloaded before 0.2.3 would
+  be re-tagged by these rules (channel or video title as artist); `y2-dlp retag --apply`
+  writes the tags (files are not moved or renamed; YouTube Music and hand-edited files are
+  left alone). Then run **Scan for Music** in Reborn: its automatic scan can miss tag-only
+  edits.
 - Useful on-device checks: `ffmpeg -hide_banner -filters | grep scale`,
   `/data/y2-dlp/y2-dlp --version`, `/data/y2-dlp/y2-dlp status`,
   `curl -s http://127.0.0.1:8080/api/status`, `y2-platform media status --json`,

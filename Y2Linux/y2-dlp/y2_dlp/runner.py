@@ -317,7 +317,7 @@ def build_download_cmd(cfg: Config, url: str) -> list[str]:
     """Build the yt-dlp command for audio-only download to microSD."""
     out_dir = cfg.validate_output_dir(cfg.output_dir)
     fmt = cfg.validate_format(cfg.audio_format)
-    # y2_folder (Y2Meta plugin): the real artist, else the channel.
+    # y2_folder (Y2Meta plugin): the artist (YouTube Music or "Artist - Song"), else the channel.
     template = os.path.join(out_dir, "%(y2_folder,artist,uploader)s", "%(title)s.%(ext)s")
     cmd = [
         cfg.yt_dlp_bin,

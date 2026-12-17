@@ -49,7 +49,23 @@ def main(argv: list[str] | None = None) -> int:
     p_fmt = sub.add_parser("format", help="Set audio format (m4a, opus, mp3)")
     p_fmt.add_argument("audio_format", choices=["m4a", "opus", "mp3"])
 
+    p_retag = sub.add_parser(
+        "retag",
+        help="Re-tag older downloads by today's rules (dry run unless --apply)",
+        description="Older downloads have the channel (before 0.2.2) or the video title (0.2.2) "
+        "as artist. Re-tag them as new downloads are: 'Artist - Song' titles are split into "
+        "artist and song, other uploads keep the video title as artist and song. "
+        "YouTube Music tracks are left alone. Lists the changes; writes them only with --apply.",
+    )
+    p_retag.add_argument("--apply", action="store_true", help="write the tags (default: dry run)")
+    p_retag.add_argument("--dir", default=cfg.output_dir, help=f"music folder (default {cfg.output_dir})")
+
     args = parser.parse_args(argv)
+    if args.cmd == "retag":
+        # Runs here, not in the daemon: it only reads and rewrites tags.
+        from y2_dlp.retag import run as run_retag
+
+        return run_retag(args.dir, args.apply)
     if args.cmd == "status":
         payload = {"cmd": "status"}
     elif args.cmd == "add":

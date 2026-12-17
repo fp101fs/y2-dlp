@@ -4,6 +4,29 @@ y2-dlp has its own version (`y2_dlp/__init__.py`, shown by `y2-dlp --version` an
 `version` in `/api/status`), independent of the Y2Linux/Y2Reborn base release it is
 built on (`1.0.0-beta.9.3.70`).
 
+## 0.2.3
+
+- **"Artist - Song" titles are split.** An ordinary upload titled like
+  "Korn - Life Is Peachy (Full Album) HQ" is now tagged artist **Korn**, track
+  **Life Is Peachy**, and filed under `Korn/`. The title is split at the first
+  " - " (also – or —); noise such as "(Official Music Video)", "[HD]", "HQ",
+  " - Official Audio" or "| Full CD Session ..." is dropped from the track. A
+  "Full Album" / "Full EP" / "Full CD" upload also gets that name as album
+  (album artist = artist). Titles without a dash keep the 0.2.2 rule (video
+  title as artist and track); real YouTube Music metadata is kept as before.
+  Rules in `y2_dlp/metadata.py` (`split_title`).
+- **`y2-dlp retag [--apply]`** re-tags music downloaded by older versions by
+  these rules: files with the channel as artist (before 0.2.2) or the video
+  title as artist (0.2.2). A dry run lists every change; `--apply` writes them
+  inside a microSD write window. YouTube Music tracks (album, album artist or
+  "Provided to YouTube by"), hand-edited files and non-YouTube files are left
+  alone. Each file is tagged on a hidden copy beside it, read back, synced and
+  renamed over the original (same name and folder), so a power loss can't
+  leave a half-written file. Running it again changes nothing. Afterwards run
+  **Scan for Music** in Reborn: the automatic scan can miss tag-only edits.
+  Run on the developer's Y2: 12 of 14 files retagged, cover art kept, Reborn's
+  library shows the new artists after Scan for Music.
+
 ## 0.2.2
 
 - **The Y2 no longer sleeps in the middle of a download.** On battery with the

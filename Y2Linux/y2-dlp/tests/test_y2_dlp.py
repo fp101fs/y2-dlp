@@ -734,7 +734,7 @@ class ManagerLeaseAndIpCacheTests(unittest.TestCase):
 class MusicMetadataTests(unittest.TestCase):
     """Ordinary uploads used to be tagged with the channel as artist (0.2.1)."""
 
-    def test_ordinary_upload_uses_the_video_title_for_artist_and_track_and_no_album(self) -> None:
+    def test_artist_dash_title_upload_is_split(self) -> None:
         from y2_dlp.metadata import music_metadata
 
         info = {
@@ -743,12 +743,48 @@ class MusicMetadataTests(unittest.TestCase):
             "channel": "Rock Mountain",
         }
         meta = music_metadata(info)
-        self.assertEqual(meta["artist"], "Korn - Life Is Peachy (Full Album) HQ")
-        self.assertEqual(meta["track"], "Korn - Life Is Peachy (Full Album) HQ")
-        self.assertEqual(meta["artists"], ["Korn - Life Is Peachy (Full Album) HQ"])
+        self.assertEqual(meta["artist"], "Korn")
+        self.assertEqual(meta["artists"], ["Korn"])
+        self.assertEqual(meta["track"], "Life Is Peachy")
+        self.assertEqual(meta["album"], "Life Is Peachy")
+        self.assertEqual(meta["album_artist"], "Korn")
+        self.assertEqual(meta["y2_folder"], "Korn")
+
+    def test_single_song_upload_gets_no_album(self) -> None:
+        from y2_dlp.metadata import music_metadata
+
+        meta = music_metadata({"title": "TOOL - Schism (Official Video)", "uploader": "TOOL"})
+        self.assertEqual((meta["artist"], meta["track"]), ("TOOL", "Schism"))
         self.assertIsNone(meta["album"])
         self.assertIsNone(meta["album_artist"])
-        self.assertEqual(meta["y2_folder"], "Rock Mountain")
+
+    def test_upload_without_a_dash_uses_the_video_title_for_artist_and_track(self) -> None:
+        from y2_dlp.metadata import music_metadata
+
+        meta = music_metadata({"title": "Me at the zoo", "uploader": "jawed"})
+        self.assertEqual((meta["artist"], meta["track"]), ("Me at the zoo", "Me at the zoo"))
+        self.assertEqual(meta["artists"], ["Me at the zoo"])
+        self.assertIsNone(meta["album"])
+        self.assertIsNone(meta["album_artist"])
+        self.assertEqual(meta["y2_folder"], "jawed")
+
+    def test_split_title_rules(self) -> None:
+        from y2_dlp.metadata import Split, split_title
+
+        cases = {
+            "Korn – Korn (1994) \uff5c Full CD Session & Audiophile Listening": Split("Korn", "Korn (1994)", "Korn (1994)"),
+            "ODESZA - A Moment Apart (Acoustic version) - Official Audio": Split("ODESZA", "A Moment Apart (Acoustic version)", ""),
+            "ODESZA - A Moment Apart - Official Audio": Split("ODESZA", "A Moment Apart", ""),
+            "Guns N' Roses - Sweet Child O' Mine (Official Music Video)": Split("Guns N' Roses", "Sweet Child O' Mine", ""),
+            "Daft Punk - Get Lucky [Official Audio] ft. Pharrell": Split("Daft Punk", "Get Lucky ft. Pharrell", ""),
+            "The Buggles — Video Killed the Radio Star": Split("The Buggles", "Video Killed the Radio Star", ""),
+            "Korn - Korn (self-titled)": Split("Korn", "Korn (self-titled)", ""),
+        }
+        for title, want in cases.items():
+            self.assertEqual(split_title(title), want, title)
+        for title in ("Me at the zoo", "AC-DC Back In Black", "01 - Intro", "(Live) - Song",
+                      "Official Video - Song", "Artist - (Official Video)"):
+            self.assertIsNone(split_title(title), title)
 
     def test_youtube_music_metadata_is_kept(self) -> None:
         from y2_dlp.metadata import music_metadata
