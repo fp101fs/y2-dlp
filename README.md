@@ -30,10 +30,10 @@ You need: a Mac with **Innioasis Updater.app** installed in `/Applications`
 cable, and a microSD card in the Y2. On Windows/Linux, use SP Flash Tool instead of steps 3–5
 (see [Windows / Linux](#windows--linux-sp-flash-tool-v52032)).
 
-1. **Download and verify the release** (replace `0.2.5` with the
+1. **Download and verify the release** (replace `0.2.6` with the
    [latest release](https://github.com/fp101fs/y2-dlp/releases)):
    ```bash
-   V=0.2.5
+   V=0.2.6
    gh release download y2-dlp-v$V --repo fp101fs/y2-dlp -D ./release
    cd ./release
    shasum -a 256 -c SHA256SUMS                 # expect: y2-dlp-$V-first-install.zip: OK
@@ -124,8 +124,8 @@ version, see [Versioning](#versioning)). Each one carries
 scatter files, `manifest.json`, `metadata/`, inner `SHA256SUMS`) and a `SHA256SUMS` for the zip:
 
 ```bash
-gh release download y2-dlp-v0.2.5 --repo fp101fs/y2-dlp -D ./release
-(cd ./release && shasum -a 256 -c SHA256SUMS && unzip -q y2-dlp-0.2.5-first-install.zip)
+gh release download y2-dlp-v0.2.6 --repo fp101fs/y2-dlp -D ./release
+(cd ./release && shasum -a 256 -c SHA256SUMS && unzip -q y2-dlp-0.2.6-first-install.zip)
 (cd ./release/y2-dlp-first-install && shasum -a 256 -c SHA256SUMS)
 ```
 Then flash `./release/y2-dlp-first-install` as below (`--rootfs-only` to update an installed Y2).
