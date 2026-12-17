@@ -562,3 +562,231 @@ class SdCardWriteWindowTests(unittest.TestCase):
         ):
             with self.assertRaisesRegex(ValueError, "microSD is read-only"):
                 cfg.require_sd_mounted()
+
+
+class WorkloadLeaseTests(unittest.TestCase):
+    """Dark on battery the Y2 used to deep-suspend mid-download (0.2.1)."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / "run").mkdir()
+        self.lock = self.root / "run" / "activity.lock"
+        self.device = self.root / "y2-workload"
+        self.device.write_text("")
+
+    def _lease(self, **kw):
+        from y2_dlp.workload import WorkloadLease
+
+        return WorkloadLease(str(self.lock), str(self.device), **kw)
+
+    def _sleep_can_lock(self) -> bool:
+        import fcntl
+
+        fd = os.open(self.lock, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except OSError:
+            return False
+        finally:
+            os.close(fd)
+
+    def test_activity_lock_refuses_sleep_while_held_and_hint_renews(self) -> None:
+        with self._lease(renew_seconds=0.05) as lease:
+            self.assertTrue(lease.holds_activity)
+            self.assertTrue(lease.holds_hint)
+            # The sleep helper takes the activity lock exclusively: refused.
+            self.assertFalse(self._sleep_can_lock())
+            time.sleep(0.3)
+        self.assertTrue(self._sleep_can_lock())
+        lines = self.device.read_text().splitlines()
+        self.assertGreaterEqual(len(lines), 3)
+        self.assertEqual(set(lines), {"NetworkTransfer 3000"})
+
+    def test_missing_platform_is_a_no_op(self) -> None:
+        from y2_dlp.workload import WorkloadLease
+
+        lease = WorkloadLease(str(self.root / "absent" / "activity.lock"), str(self.root / "nodev"))
+        with lease:
+            self.assertFalse(lease.holds_activity)
+            self.assertFalse(lease.holds_hint)
+        self.assertFalse((self.root / "absent").exists())
+
+    def test_sleep_in_progress_does_not_block_the_download(self) -> None:
+        import fcntl
+
+        fd = os.open(self.lock, os.O_RDWR | os.O_CREAT, 0o600)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        with self._lease() as lease:
+            self.assertFalse(lease.holds_activity)
+            self.assertTrue(lease.holds_hint)
+
+
+class ManagerLeaseAndIpCacheTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        os.environ["Y2_DLP_ALLOW_ANY_OUTPUT_DIR"] = "1"
+        self.addCleanup(os.environ.pop, "Y2_DLP_ALLOW_ANY_OUTPUT_DIR", None)
+        self.cfg = Config(
+            output_dir=str(root / "Music"),
+            archive_path=str(root / "archive.txt"),
+            queue_file=str(root / "queue.txt"),
+            config_path=str(root / "config.json"),
+            status_path=str(root / "status.json"),
+            socket_path=str(root / "control.sock"),
+            queue_poll_seconds=0.2,
+        )
+        self.held = 0
+        self.taken = 0
+
+    def _fake_lease(self):
+        test = self
+
+        class Lease:
+            def __enter__(self):
+                test.held += 1
+                test.taken += 1
+                return self
+
+            def __exit__(self, *_):
+                test.held -= 1
+
+        return Lease()
+
+    class _Window:
+        def open(self):
+            return True, ""
+
+        def close(self):
+            pass
+
+    def test_download_and_search_run_under_the_lease(self) -> None:
+        seen: list[int] = []
+
+        def fake_download(_cfg, _url, _on_progress, _on_spawn):
+            seen.append(self.held)
+            return 0, ""
+
+        def fake_search(_cfg, _q):
+            seen.append(self.held)
+            return []
+
+        mgr = DownloadManager(
+            self.cfg,
+            download_fn=fake_download,
+            search_fn=fake_search,
+            ip_fn=lambda: "",
+            window_fn=self._Window,
+            lease_fn=self._fake_lease,
+        )
+        mgr.start()
+        self.addCleanup(mgr.stop)
+        mgr.enqueue("https://www.youtube.com/watch?v=abc")
+        deadline = time.time() + 3.0
+        while time.time() < deadline and mgr.snapshot()["items"][0]["state"] != "done":
+            time.sleep(0.05)
+        self.assertEqual(mgr.snapshot()["items"][0]["state"], "done")
+        mgr.search("korn")
+        self.assertEqual(seen, [1, 1])
+        self.assertEqual(self.held, 0)
+
+    def test_lease_is_released_when_the_download_raises(self) -> None:
+        def boom(*_a):
+            raise RuntimeError("yt-dlp crashed")
+
+        mgr = DownloadManager(
+            self.cfg, download_fn=boom, ip_fn=lambda: "", window_fn=self._Window,
+            lease_fn=self._fake_lease,
+        )
+        mgr.start()
+        self.addCleanup(mgr.stop)
+        mgr.enqueue("https://www.youtube.com/watch?v=abc")
+        deadline = time.time() + 3.0
+        while time.time() < deadline and mgr.snapshot()["items"][0]["state"] != "error":
+            time.sleep(0.05)
+        self.assertEqual(mgr.snapshot()["items"][0]["error"], "yt-dlp crashed")
+        while time.time() < deadline and self.held:
+            time.sleep(0.01)  # the state is published just before the lease ends
+        self.assertEqual((self.taken, self.held), (1, 0))
+
+    def test_wifi_ip_is_cached_between_snapshots(self) -> None:
+        calls: list[int] = []
+        now = [100.0]
+
+        def ip():
+            calls.append(1)
+            return "192.168.20.114"
+
+        mgr = DownloadManager(self.cfg, ip_fn=ip, clock=lambda: now[0])
+        for _ in range(20):
+            self.assertEqual(mgr.snapshot()["web_url"], "http://192.168.20.114:8080")
+        self.assertEqual(len(calls), 1)
+        now[0] += 5.1
+        mgr.snapshot()
+        self.assertEqual(len(calls), 2)
+
+
+class MusicMetadataTests(unittest.TestCase):
+    """Ordinary uploads used to be tagged with the channel as artist (0.2.1)."""
+
+    def test_ordinary_upload_uses_the_video_title_for_artist_and_track_and_no_album(self) -> None:
+        from y2_dlp.metadata import music_metadata
+
+        info = {
+            "title": "Korn - Life Is Peachy (Full Album) HQ",
+            "uploader": "Rock Mountain",
+            "channel": "Rock Mountain",
+        }
+        meta = music_metadata(info)
+        self.assertEqual(meta["artist"], "Korn - Life Is Peachy (Full Album) HQ")
+        self.assertEqual(meta["track"], "Korn - Life Is Peachy (Full Album) HQ")
+        self.assertEqual(meta["artists"], ["Korn - Life Is Peachy (Full Album) HQ"])
+        self.assertIsNone(meta["album"])
+        self.assertIsNone(meta["album_artist"])
+        self.assertEqual(meta["y2_folder"], "Rock Mountain")
+
+    def test_youtube_music_metadata_is_kept(self) -> None:
+        from y2_dlp.metadata import music_metadata
+
+        info = {
+            "title": "Twist",
+            "track": "Twist",
+            "artists": ["Korn"],
+            "album": "Life Is Peachy",
+            "uploader": "Korn - Topic",
+        }
+        meta = music_metadata(info)
+        self.assertEqual(meta, {"y2_folder": "Korn"})
+
+    def test_untitled_upload_still_gets_tags(self) -> None:
+        from y2_dlp.metadata import music_metadata
+
+        meta = music_metadata({"id": "abc123"})
+        self.assertEqual((meta["artist"], meta["track"], meta["y2_folder"]), ("abc123", "abc123", "Unknown"))
+
+    def test_download_cmd_runs_the_y2meta_plugin_when_yt_dlp_supports_plugin_dirs(self) -> None:
+        from y2_dlp import runner
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            new = root / "new"
+            new.write_text("#!/bin/sh\necho '  --plugin-dirs DIR'\n")
+            new.chmod(0o755)
+            cmd = build_download_cmd(Config(yt_dlp_bin=str(new)), "https://x")
+            self.assertEqual(cmd[cmd.index("--plugin-dirs") + 1], runner.Y2_DLP_ROOT)
+            self.assertEqual(cmd[cmd.index("--use-postprocessor") + 1], "Y2Meta:when=pre_process")
+            self.assertIn("%(y2_folder,artist,uploader)s", cmd[cmd.index("-o") + 1])
+            self.assertTrue(
+                os.path.isfile(os.path.join(runner.Y2_DLP_ROOT, "yt_dlp_plugins", "postprocessor", "y2meta.py"))
+            )
+            old = root / "old"
+            old.write_text("#!/bin/sh\necho '  --no-js'\n")
+            old.chmod(0o755)
+            cmd = build_download_cmd(Config(yt_dlp_bin=str(old)), "https://x")
+            self.assertNotIn("--use-postprocessor", cmd)
+            self.assertNotIn("--plugin-dirs", cmd)

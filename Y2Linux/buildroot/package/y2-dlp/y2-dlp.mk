@@ -15,6 +15,9 @@ Y2_DLP_DEPENDENCIES = python3 yt-dlp
 define Y2_DLP_INSTALL_TARGET_CMDS
 	$(INSTALL) -d $(TARGET_DIR)/usr/lib/y2-dlp/y2_dlp
 	$(INSTALL) -m 0644 $(@D)/y2_dlp/*.py $(TARGET_DIR)/usr/lib/y2-dlp/y2_dlp/
+	# yt-dlp plugin (namespace package: no __init__.py) for y2_dlp/metadata.py.
+	$(INSTALL) -D -m 0644 $(@D)/yt_dlp_plugins/postprocessor/y2meta.py \
+		$(TARGET_DIR)/usr/lib/y2-dlp/yt_dlp_plugins/postprocessor/y2meta.py
 	$(INSTALL) -D -m 0755 $(@D)/y2-dlp-daemon $(TARGET_DIR)/usr/bin/y2-dlp-daemon
 	$(INSTALL) -D -m 0755 $(@D)/y2-dlp $(TARGET_DIR)/usr/bin/y2-dlp
 endef

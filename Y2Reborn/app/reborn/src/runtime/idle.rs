@@ -36,6 +36,11 @@ impl Runtime {
         ) {
             return;
         }
+        // A download (y2-dlp) still needs the network; read only once everything else agrees,
+        // as this tick runs every loop.
+        if power::network_transfer_active() {
+            return;
+        }
         match wifi::radio(false, false) {
             Ok(()) => {
                 self.wifi_idle_off = true;
@@ -170,7 +175,10 @@ impl Runtime {
             || self.playback.has_pending_start()
             || self.pending_reconfiguration.is_some()
             || self.model.library.scanning
-            || self.query.is_some();
+            || self.query.is_some()
+            // A y2-dlp download: the platform would refuse the sleep for its activity lease,
+            // after this try had already released the sink.
+            || power::network_transfer_active();
         // Headphones connected: a pause stays awake a while, so their own
         // play button can continue (asleep, the radio is off). The hold
         // counts from the pause itself and ends with the pause: kept across

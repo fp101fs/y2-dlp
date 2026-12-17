@@ -14,6 +14,79 @@ On-device `yt-dlp` audio downloader with a native click-wheel UI and LAN Phone D
 - **File-Based Queue Fallback:** Drop one URL per line into `/media/sd/y2-dlp/queue.txt` and `y2-dlp-daemon` automatically enqueues them.
 - **Wi-Fi & Bluetooth Intact:** Preserves Y2Linux's native Wi-Fi (`wpa_supplicant`, `y2-connectivity`) and Bluetooth (`bluez5-utils`, `bluez-alsa` strictly on SBC/AAC/LDAC with `--disable-mp3lame`, `dbus`). `S85y2-dlp` starts after connectivity and never touches radios or audio devices.
 
+## Quick Start: Flash y2-dlp onto Your Innioasis Y2
+
+Short version for humans and AI agents. Details: [Releases](#releases-prebuilt-images),
+[Flashing](#flashing-your-innioasis-y2), [Wi-Fi & Bluetooth](#activating-wi-fi--bluetooth-first-install-only),
+[SSH](#fast-runtime-updates-over-ssh-no-image-rebuild).
+
+**Pick one:**
+- **(a) Update** a Y2 that already runs Y2Linux/y2-dlp: flash `Y2ROOT.img` only
+  (`--rootfs-only`, ~1.5 min). Wi-Fi, Bluetooth, `/data` and SSH keys are kept.
+- **(b) First install** from stock Android/Rockbox: full flash, then activate Wi-Fi/Bluetooth (step 7).
+
+You need: a Mac with **Innioasis Updater.app** installed in `/Applications`
+(it bundles the Python + `mtkclient` the flasher uses), `gh` logged in to GitHub, a USB data
+cable, and a microSD card in the Y2. On Windows/Linux, use SP Flash Tool instead of steps 3–5
+(see [Windows / Linux](#windows--linux-sp-flash-tool-v52032)).
+
+1. **Download and verify the release** (replace `0.2.1` with the
+   [latest release](https://github.com/fp101fs/y2-dlp/releases)):
+   ```bash
+   V=0.2.1
+   gh release download y2-dlp-v$V --repo fp101fs/y2-dlp -D ./release
+   cd ./release
+   shasum -a 256 -c SHA256SUMS                 # expect: y2-dlp-$V-first-install.zip: OK
+   unzip -q y2-dlp-$V-first-install.zip
+   (cd y2-dlp-first-install && shasum -a 256 -c SHA256SUMS)   # expect: every line OK
+   cd ..
+   ```
+   Stop if any line says `FAILED`: download again.
+
+2. **Unplug the Y2** from the Mac. Start the flasher only *after* it is unplugged.
+
+3. **Start the flasher from the repo root**, logging to a file. Add `--rootfs-only` for (a);
+   leave it out for (b):
+   ```bash
+   DYLD_LIBRARY_PATH="/Applications/Innioasis Updater.app/Contents/MacOS" \
+   PYTHONPATH="/Applications/Innioasis Updater.app/Contents/Resources/app/vendor/mtkclient" \
+   "/Applications/Innioasis Updater.app/Contents/Resources/python/bin/python3.11" \
+     Y2Linux/scripts/flash-mtk-macos.py --pkg ./release/y2-dlp-first-install --rootfs-only \
+     > flash.log 2>&1
+   ```
+   Watch progress from a second terminal window with `tail -f flash.log`.
+   **Never pipe the flasher through `grep`, `head` or similar.** If the pipe closes, the
+   flasher dies mid-write and leaves the Y2 stuck in download mode.
+
+4. **Power the Y2 off** (hold **Power 10–15 s** until the screen goes dark), then **plug it in
+   without pressing any button**. You should see the flasher catch the preloader, verify the
+   `ANDROID!` headers and write. A few `Handshake failed, retrying...` lines are normal.
+
+5. **Wait for `FLASH COMPLETE!`** (a trailing `[Errno 2] Entity not found` is harmless). The Y2
+   now sits in preloader: **unplug it, press Power**, and plug it back in once Reborn's menu is up.
+
+6. **Check it worked.** On the Y2, the Home menu has a **y2-dlp** entry. Its **Phone Drop**
+   screen shows the Y2's Wi-Fi address; from a phone or laptop on the same Wi-Fi:
+   ```bash
+   curl -s http://<y2-ip>:8080/api/status | python3 -m json.tool | grep '"version"'
+   ```
+   or open `http://<y2-ip>:8080` in a browser. If you have [SSH set up](#fast-runtime-updates-over-ssh-no-image-rebuild):
+   `ssh root@10.42.0.1 y2-dlp --version` should print the release's version.
+
+7. **First install only: activate Wi-Fi and Bluetooth.** Hold **Power → Restart** once (expands
+   Internal Storage), then copy the stock Innioasis Y2 v3.2.0 FM `system.img` into the player's
+   `Firmware/` folder over USB. Reborn enables Wi-Fi and Bluetooth by itself
+   ([details](#activating-wi-fi--bluetooth-first-install-only)). Connect the Y2 to your Wi-Fi, then do step 6.
+
+**If something goes wrong:**
+- The flasher hangs before writing anything: the Y2 was plugged in (maybe left in download
+  mode) when it started. Stop it (Ctrl-C), unplug the Y2, hold Power 10–15 s, and start again from step 2.
+- Nothing happens after plugging in: the Y2 was not fully off. Unplug, hold Power 10–15 s, replug.
+- No y2-dlp web UI: the Y2 must be on the same Wi-Fi as your phone/laptop; the address
+  is on the **Phone Drop** screen.
+- Downloads: the first ~2 min of each one show **Preparing…** (YouTube's challenge is
+  solved on the Y2's slow CPU); that is normal.
+
 ## Repository Layout
 
 ```text
@@ -193,9 +266,18 @@ image's `/usr/lib/y2-dlp`.
   run YouTube's player JS, and the flag's one-time `yt-dlp --help` probe made a cold first
   search ~30 s slower. Measured (0.2.1): cold first search ~21 s; a short track ~2.5 min
   end to end over USB, ~3.7 min over Wi-Fi with USB unplugged.
-- While yt-dlp solves the challenge, the LAN web UI (`/api/status`) can stop answering for
-  a minute or more (seen once, ~80 s, over Wi-Fi); it recovers on its own and the download
-  is unaffected. Not yet investigated (CPU saturation or Wi-Fi power saving).
+- **Sleep and downloads.** On battery with the screen dark, Reborn asks for deep suspend
+  after 60 s (and powers Wi-Fi down after 5 min), and the kernel parks CPU cores unless a
+  workload lease is held. y2-dlp holds a `NetworkTransfer` lease (shared
+  `/run/y2/activity.lock` + `/dev/y2-workload`, renewed every second) for each download,
+  search and update, so the player stays awake and online until the queue is done
+  (`cat /sys/module/workload/parameters/leases`, `grep FLOCK /proc/locks`). Before 0.2.2
+  the Y2 suspended mid-download: the web UI went silent until a button press. Suspends
+  show as `PM: suspend entry (deep)` in `/data/logs/system.log` (logged at resume).
+- **Tags.** An ordinary YouTube upload is tagged with the video title as both artist and
+  track and no album; YouTube Music tracks keep their real artist/track/album. The rules
+  are in `y2_dlp/metadata.py`, run by the yt-dlp plugin `yt_dlp_plugins/postprocessor/y2meta.py`
+  (`--plugin-dirs`, yt-dlp ≥ 2025.02). Files go to `Music/y2-dlp/<artist or channel>/`.
 - Useful on-device checks: `ffmpeg -hide_banner -filters | grep scale`,
   `/data/y2-dlp/y2-dlp --version`, `/data/y2-dlp/y2-dlp status`,
   `curl -s http://127.0.0.1:8080/api/status`, `y2-platform media status --json`,

@@ -24,8 +24,12 @@ from .runner import (
     run_self_update,
 )
 from .sdcard import READ_ONLY_MESSAGE, WriteWindow, short_write
+from .workload import WorkloadLease
 
 MAX_HISTORY_ITEMS = 50
+# snapshot() runs for every yt-dlp progress line and every status poll; the
+# Wi-Fi address changes rarely and its fallback spawns `ip` (1 s timeout).
+WIFI_IP_TTL_SECONDS = 5.0
 
 
 def detect_wifi_ip() -> str:
@@ -126,6 +130,8 @@ class DownloadManager:
         update_fn: Callable[[Config], tuple[bool, str]] = run_self_update,
         ip_fn: Callable[[], str] = detect_wifi_ip,
         window_fn: Callable[[], Any] = WriteWindow,
+        lease_fn: Callable[[], Any] = WorkloadLease,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.cfg = cfg
         self._window_fn = window_fn
@@ -133,6 +139,10 @@ class DownloadManager:
         self._search_fn = search_fn
         self._update_fn = update_fn
         self._ip_fn = ip_fn
+        self._lease_fn = lease_fn
+        self._clock = clock
+        self._ip_lock = threading.Lock()
+        self._ip_cache: tuple[float, str] | None = None
 
         self._lock = threading.Lock()
         self._cond = threading.Condition(self._lock)
@@ -279,7 +289,9 @@ class DownloadManager:
         return public
 
     def search(self, query: str) -> list[dict[str, object]]:
-        results = self._search_fn(self.cfg, query)
+        # A search from the web UI may run while the player is dark.
+        with self._lease_fn():
+            results = self._search_fn(self.cfg, query)
         return [r.to_dict() if hasattr(r, "to_dict") else dict(r) for r in results]
 
     def trigger_update(self) -> tuple[bool, str]:
@@ -291,8 +303,9 @@ class DownloadManager:
         self.write_status()
 
         def _do_update() -> None:
-            ok, msg = self._update_fn(self.cfg)
-            ver = get_yt_dlp_version(self.cfg) if ok else ""
+            with self._lease_fn():
+                ok, msg = self._update_fn(self.cfg)
+                ver = get_yt_dlp_version(self.cfg) if ok else ""
             with self._lock:
                 self._updating = False
                 self._update_message = msg
@@ -345,8 +358,19 @@ class DownloadManager:
                     pass
         return added
 
+    def wifi_ip(self) -> str:
+        """The Wi-Fi address, re-detected at most every WIFI_IP_TTL_SECONDS."""
+        with self._ip_lock:
+            now = self._clock()
+            cached = self._ip_cache
+            if cached is not None and now - cached[0] < WIFI_IP_TTL_SECONDS:
+                return cached[1]
+            ip = self._ip_fn()
+            self._ip_cache = (now, ip)
+            return ip
+
     def snapshot(self) -> dict[str, Any]:
-        wifi_ip = self._ip_fn()
+        wifi_ip = self.wifi_ip()
         web_url = f"http://{wifi_ip}:{self.cfg.listen_port}" if wifi_ip else ""
         with self._lock:
             items = [it.to_dict() for it in self._items]
@@ -420,6 +444,13 @@ class DownloadManager:
             self._process_item(next_item)
 
     def _process_item(self, item: QueueItem) -> None:
+        # Keep the player awake, its cores online and its Wi-Fi up for the
+        # whole download (see workload.py): dark on battery it used to
+        # suspend mid-download.
+        with self._lease_fn():
+            self._process_item_leased(item)
+
+    def _process_item_leased(self, item: QueueItem) -> None:
         # Unlock the card (and prove it is writable) before yt-dlp spends
         # ~2 min solving YouTube's challenge, not after.
         window = self._window_fn()

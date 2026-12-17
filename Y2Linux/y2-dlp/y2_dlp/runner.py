@@ -198,18 +198,19 @@ def _has_quickjs(cfg: Config) -> bool:
     return os.path.isfile(cfg.quickjs_bin) or shutil.which("qjs") is not None
 
 
-# yt-dlp added --js-runtimes in 2025.11.12 (together with EJS). Older builds
-# reject it with "no such option", so probe `--help` once per binary (keyed by
-# path + mtime so a `yt-dlp -U` re-probes) instead of passing it blindly.
-_JS_RUNTIMES_CACHE: dict[tuple[str, float], bool] = {}
+# yt-dlp added --js-runtimes in 2025.11.12 (together with EJS) and
+# --plugin-dirs in 2025.02. Older builds reject them with "no such option", so
+# read `--help` once per binary (keyed by path + mtime so a `yt-dlp -U`
+# re-probes) instead of passing them blindly.
+_HELP_CACHE: dict[tuple[str, float], str] = {}
 
 
-def _supports_js_runtimes(cfg: Config) -> bool:
+def _yt_dlp_help(cfg: Config) -> str:
     try:
         key = (cfg.yt_dlp_bin, os.stat(cfg.yt_dlp_bin).st_mtime)
     except OSError:
-        return False
-    cached = _JS_RUNTIMES_CACHE.get(key)
+        return ""
+    cached = _HELP_CACHE.get(key)
     if cached is not None:
         return cached
     try:
@@ -220,11 +221,33 @@ def _supports_js_runtimes(cfg: Config) -> bool:
             timeout=30.0,
             check=False,
         )
-        supported = "--js-runtimes" in proc.stdout
+        text = proc.stdout
     except (OSError, subprocess.TimeoutExpired):
-        supported = False
-    _JS_RUNTIMES_CACHE[key] = supported
-    return supported
+        text = ""
+    _HELP_CACHE[key] = text
+    return text
+
+
+def _supports_js_runtimes(cfg: Config) -> bool:
+    return "--js-runtimes" in _yt_dlp_help(cfg)
+
+
+# y2-dlp's install directory (/usr/lib/y2-dlp or /data/y2-dlp): holds y2_dlp/
+# and the yt-dlp plugin yt_dlp_plugins/postprocessor/y2meta.py.
+Y2_DLP_ROOT = str(Path(__file__).resolve().parent.parent)
+_Y2META_PLUGIN = os.path.join(Y2_DLP_ROOT, "yt_dlp_plugins", "postprocessor", "y2meta.py")
+
+
+def _metadata_args(cfg: Config) -> list[str]:
+    """Tags from y2_dlp/metadata.py (video title for ordinary uploads)."""
+    if not os.path.isfile(_Y2META_PLUGIN) or "--plugin-dirs" not in _yt_dlp_help(cfg):
+        return []
+    return [
+        "--plugin-dirs",
+        Y2_DLP_ROOT,
+        "--use-postprocessor",
+        "Y2Meta:when=pre_process",
+    ]
 
 
 _SCALE_CACHE: dict[tuple[str, float], bool] = {}
@@ -270,8 +293,9 @@ DATA_PYLIB = "/data/y2-dlp/pylib"
 
 def _yt_dlp_env() -> dict[str, str]:
     env = os.environ.copy()
-    if os.path.isdir(DATA_PYLIB):
-        env["PYTHONPATH"] = os.pathsep.join(p for p in (DATA_PYLIB, env.get("PYTHONPATH", "")) if p)
+    # Y2_DLP_ROOT: the Y2Meta plugin imports y2_dlp.metadata.
+    paths = [p for p in (DATA_PYLIB,) if os.path.isdir(p)] + [Y2_DLP_ROOT]
+    env["PYTHONPATH"] = os.pathsep.join(p for p in (*paths, env.get("PYTHONPATH", "")) if p)
     return env
 
 
@@ -293,7 +317,8 @@ def build_download_cmd(cfg: Config, url: str) -> list[str]:
     """Build the yt-dlp command for audio-only download to microSD."""
     out_dir = cfg.validate_output_dir(cfg.output_dir)
     fmt = cfg.validate_format(cfg.audio_format)
-    template = os.path.join(out_dir, "%(artist,uploader)s", "%(title)s.%(ext)s")
+    # y2_folder (Y2Meta plugin): the real artist, else the channel.
+    template = os.path.join(out_dir, "%(y2_folder,artist,uploader)s", "%(title)s.%(ext)s")
     cmd = [
         cfg.yt_dlp_bin,
         "-f",
@@ -315,6 +340,7 @@ def build_download_cmd(cfg: Config, url: str) -> list[str]:
     if not os.path.isfile(cfg.ffmpeg_bin) or _ffmpeg_can_convert_images(cfg):
         cmd.append("--embed-thumbnail")
     cmd.extend(_js_runtime_args(cfg))
+    cmd.extend(_metadata_args(cfg))
     cmd.append(url)
     return cmd
 

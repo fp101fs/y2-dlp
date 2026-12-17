@@ -15,3 +15,7 @@ out/
 .cache/
 Y2Linux/out/
 Y2Linux/.cache/
+
+# Quick start: release download and flasher log
+release/
+flash.log

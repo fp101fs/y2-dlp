@@ -4,7 +4,34 @@ y2-dlp has its own version (`y2_dlp/__init__.py`, shown by `y2-dlp --version` an
 `version` in `/api/status`), independent of the Y2Linux/Y2Reborn base release it is
 built on (`1.0.0-beta.9.3.70`).
 
-## 0.2.1
+## 0.2.2
+
+- **The Y2 no longer sleeps in the middle of a download.** On battery with the
+  screen dark, Reborn put the player into deep suspend after 60 s and the
+  kernel parked CPU cores: nothing told the platform y2-dlp was working. The
+  web UI (`/api/status`) stopped answering from the screen blank until the
+  next button press (~160 s seen on 0.2.1) and the download stalled meanwhile.
+  It was not the daemon: during the ~2 min challenge solve `/api/status`
+  answers in ~6 ms on the Y2 and ~20 ms over Wi-Fi. y2-dlp now holds the
+  platform's own `NetworkTransfer` workload lease for each download, search
+  and update (shared `/run/y2/activity.lock` + `/dev/y2-workload`, renewed
+  every second, as `y2-platform` does for its transfers): sleep is refused,
+  cores stay online with a 598 MHz floor.
+- Reborn: a live `NetworkTransfer` lease counts as network use, so Wi-Fi is
+  not powered down after 5 dark minutes during a long queue, and as busy, so
+  Reborn does not keep asking for sleep (and releasing its audio sink) while
+  a download runs.
+- **Tags:** ordinary YouTube uploads were tagged with the uploader's channel
+  as the artist (a fan channel's "Full Album" upload showed up in Music under
+  that channel's name). Now artist and track are both the video title and no
+  album is written; real YouTube Music metadata (artist, track, album) is
+  kept. Done by a yt-dlp plugin (`yt_dlp_plugins/postprocessor/y2meta.py`,
+  rules in `y2_dlp/metadata.py`) before the file is named; files still go to
+  a folder per artist (YouTube Music) or channel.
+- The Wi-Fi address in status is cached for 5 s (it was re-detected for every
+  yt-dlp progress line and status poll).
+
+## 0.2.1 (c5d8958)
 
 - **Downloads work without USB attached.** Y2Linux mounts a healthy microSD
   read-only between writes ("protected"); y2-dlp never asked for a write window, so it

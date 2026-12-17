@@ -76,6 +76,23 @@ impl SleepState {
     }
 }
 
+/// Whether the workload module's `leases` list (`/sys/module/workload/parameters/leases`, one
+/// `<class> remaining_ms=<ms> min_khz=<khz>` line per open lease) holds a live `NetworkTransfer`
+/// lease: a download (y2-dlp) or a platform transfer is using the network right now. Such a
+/// player keeps Wi-Fi and is busy for automatic sleep; the platform refuses sleep anyway while
+/// the transfer holds the activity lease, but only after Reborn released its sink for the try.
+pub fn network_transfer_leased(leases: &str) -> bool {
+    leases.lines().any(|line| {
+        let mut fields = line.split_whitespace();
+        fields.next() == Some("NetworkTransfer")
+            && fields
+                .next()
+                .and_then(|f| f.strip_prefix("remaining_ms="))
+                .and_then(|ms| ms.parse::<u64>().ok())
+                .is_some_and(|ms| ms > 0)
+    })
+}
+
 /// Seconds the screen must stay dark before Wi-Fi is powered down at runtime.
 pub const WIFI_IDLE_OFF_SECS: u64 = 300;
 /// Seconds the screen must stay dark before an unused Bluetooth radio is powered down at runtime.
@@ -676,6 +693,18 @@ mod tests {
         assert_eq!(human_bytes(128_000_000_000), "128 GB");
         assert_eq!(human_bytes(42_000_000), "42 MB");
         assert_eq!(human_bytes(900), "0 KB");
+    }
+
+    #[test]
+    fn a_live_network_transfer_lease_is_seen_and_idle_or_expired_ones_are_not() {
+        assert!(network_transfer_leased(
+            "Idle remaining_ms=0 min_khz=0\nNetworkTransfer remaining_ms=2870 min_khz=598000\n"
+        ));
+        assert!(!network_transfer_leased("NetworkTransfer remaining_ms=0 min_khz=598000\n"));
+        assert!(!network_transfer_leased("Idle remaining_ms=1230 min_khz=0\n"));
+        assert!(!network_transfer_leased("LibraryScan remaining_ms=2000 min_khz=747500\n"));
+        assert!(!network_transfer_leased(""));
+        assert!(!network_transfer_leased("NetworkTransfer garbage\n"));
     }
 
     #[test]

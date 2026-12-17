@@ -401,6 +401,13 @@ mod tests {
     }
 }
 
+/// A download or platform transfer holds a live `NetworkTransfer` workload lease (y2-dlp holds
+/// one for each download, search and update).
+pub fn network_transfer_active() -> bool {
+    fs::read_to_string("/sys/module/workload/parameters/leases")
+        .is_ok_and(|leases| reborn_core::platform::network_transfer_leased(&leases))
+}
+
 /// A real process-owned PM lock, not a stale PID or marker file.
 pub fn sleep_owner_present() -> std::io::Result<bool> {
     sleep_owner_at(Path::new("/run/y2/suspend.lock"))

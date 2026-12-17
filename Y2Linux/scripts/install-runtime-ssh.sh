@@ -42,7 +42,7 @@ ssh ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "$TARGET" "
 "
 
 echo "[2/5] Copying y2-dlp daemon and CLI to $REMOTE_APP..."
-tar -C "$SRC_DIR" -cf - y2_dlp y2-dlp-daemon y2-dlp \
+tar -C "$SRC_DIR" --exclude __pycache__ -cf - y2_dlp yt_dlp_plugins y2-dlp-daemon y2-dlp \
     | ssh ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "$TARGET" "tar -C '$REMOTE_APP' -xf - && chmod +x '$REMOTE_APP/y2-dlp-daemon' '$REMOTE_APP/y2-dlp'"
 
 echo "[3/5] Ensuring an up-to-date yt-dlp zipapp in $REMOTE_APP (writable, wins over /usr/bin)..."
