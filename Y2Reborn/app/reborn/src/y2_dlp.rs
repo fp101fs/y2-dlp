@@ -16,6 +16,8 @@ use std::{
 };
 
 const POLL_INTERVAL: Duration = Duration::from_millis(1500);
+/// Step of the "Preparing." -> ".." -> "..." animation.
+const ANIM_INTERVAL: Duration = Duration::from_millis(500);
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(2);
 const SEARCH_TIMEOUT: Duration = Duration::from_secs(25);
 
@@ -29,6 +31,7 @@ pub(crate) struct Y2DlpWorker {
     tx: Sender<Y2DlpRequest>,
     rx: Receiver<Y2DlpReply>,
     last_poll: Option<Instant>,
+    last_anim: Option<Instant>,
 }
 
 impl Y2DlpWorker {
@@ -46,6 +49,7 @@ impl Y2DlpWorker {
             tx: req_tx,
             rx: rep_rx,
             last_poll: None,
+            last_anim: None,
         }
     }
 
@@ -233,6 +237,24 @@ impl Runtime {
         {
             self.y2_dlp.last_poll = Some(Instant::now());
             self.y2_dlp.send(Y2DlpRequest::Refresh);
+        }
+        let animating = on_y2_dlp
+            && self
+                .ui
+                .y2_dlp
+                .status
+                .active
+                .as_ref()
+                .is_some_and(reborn_core::y2_dlp::animates);
+        if animating
+            && self
+                .y2_dlp
+                .last_anim
+                .is_none_or(|t| t.elapsed() >= ANIM_INTERVAL)
+        {
+            self.y2_dlp.last_anim = Some(Instant::now());
+            self.ui.y2_dlp.anim_frame = self.ui.y2_dlp.anim_frame.wrapping_add(1);
+            self.dirty.mark_render();
         }
     }
 }

@@ -138,6 +138,16 @@ image's `/usr/lib/y2-dlp`.
 - `--js-runtimes quickjs:/usr/bin/qjs` is passed only when the yt-dlp binary supports it
   (probed once via `--help`). Solving YouTube's challenge in QuickJS takes **~2 min** on the
   MT6582, during which progress stays at 0%; the whole short-track download takes ~2.5–5 min.
+- Status shows yt-dlp's real phases, parsed from its output (`runner.parse_progress_line`):
+  `starting` → `extracting` → `solving` (shown as **Preparing…** with elapsed time and a
+  "can take about 2 min" hint) → `downloading` (real %) → `converting` (only on a real
+  re-encode) → `finishing` (container fixup, metadata, cover art). Items carry `phase`,
+  `detail` and `phase_elapsed` in status/IPC.
+- Downloads request the target codec natively (`bestaudio[ext=m4a]/bestaudio` for M4A,
+  `bestaudio[acodec=opus]/bestaudio` for Opus), so `-x` only remuxes. Measured on the Y2
+  for a 2-min track: post-processing 30 s → ~2 s (opus→AAC re-encode skipped). MP3 still
+  re-encodes; yt-dlp doesn't stream ffmpeg progress, so that shows an animated
+  "Converting audio…" with elapsed time instead of a percentage.
 - yt-dlp post-processing needs these ffmpeg components (enabled in the defconfig, checked by
   `verify-ffmpeg.py`): `ffmetadata`, `image2`, `image_png_pipe`, `image_webp_pipe` demuxers,
   `image2` muxer, `scale` filter. Cover art is embedded with mutagen because the `ipod` (m4a)

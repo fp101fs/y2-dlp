@@ -57,6 +57,13 @@ INDEX_HTML = """<!doctype html>
   .title { font-weight: 600; word-break: break-word; }
   .bar { height: 6px; background: #101319; border-radius: 4px; overflow: hidden; }
   .bar > div { height: 100%; background: var(--accent); transition: width 0.2s; }
+  .bar.indet > div {
+    width: 30% !important; transition: none;
+    animation: slide 1.6s ease-in-out infinite;
+  }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+  .dots { display: inline-block; width: 1.2em; text-align: left; }
+  .hint { font-size: 12px; color: var(--muted); }
   .state-done { color: var(--ok); }
   .state-error { color: var(--err); }
   .state-downloading, .state-converting { color: var(--accent); }
@@ -122,6 +129,38 @@ function esc(s) {
     "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
   }[c]));
 }
+// Phases come from yt-dlp's real output (runner.PHASES). Preparing (page
+// fetch + YouTube's JS challenge in QuickJS) takes ~2 min on the Y2.
+const PREPARING = ["starting", "extracting", "solving"];
+let dotN = 0;
+const dots = () => ".".repeat(dotN % 3 + 1);
+const mmss = (s) => { s = Math.max(0, Math.floor(Number(s) || 0));
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+function describe(it) {
+  const pct = Number(it.percent || 0);
+  const ph = it.phase || "";
+  const el = mmss(it.phase_elapsed);
+  if (PREPARING.includes(ph))
+    return {label: "Preparing", anim: true, indet: true,
+            hint: [it.detail, el, "can take about 2 min to start"].filter(Boolean).join(" · ")};
+  if (ph === "converting")
+    return {label: "Converting audio", anim: true, indet: true,
+            hint: [it.detail, el].filter(Boolean).join(" · ")};
+  if (ph === "finishing")
+    return {label: it.detail || "Finishing", anim: true, indet: false, hint: ""};
+  if (it.state === "downloading")
+    return {label: "Downloading " + pct.toFixed(0) + "%", anim: false, indet: false,
+            hint: [it.speed, it.eta ? "ETA " + it.eta : ""].filter(Boolean).join(" · ")};
+  if (it.state === "converting")
+    return {label: "Converting audio", anim: true, indet: true, hint: ""};
+  if (it.state === "error")
+    return {label: "Failed" + (it.error ? ": " + it.error : ""), anim: false, indet: false, hint: ""};
+  return {label: it.state === "done" ? "Done" : "Queued", anim: false, indet: false, hint: ""};
+}
+setInterval(() => {
+  dotN++;
+  document.querySelectorAll(".dots").forEach((e) => { e.textContent = dots(); });
+}, 500);
 async function refresh() {
   try {
     const data = await api("/api/status");
@@ -137,18 +176,20 @@ async function refresh() {
     }
     $("queue").innerHTML = items.slice().reverse().map((it) => {
       const pct = Number(it.percent || 0).toFixed(1);
-      const info = [it.state, it.speed, it.eta ? "ETA " + it.eta : "", it.error]
-        .filter(Boolean).join(" · ");
+      const d = describe(it);
+      // Keep the sliding bar's phase continuous across the 1.5 s re-render.
+      const delay = d.indet ? ` style="animation-delay:-${(Date.now() % 1600) / 1000}s"` : "";
       const retry = it.state === "error"
         ? `<button class="sec" onclick="act('retry','${esc(it.id)}')">Retry</button>` : "";
       const cancel = `<button class="danger" onclick="act('cancel','${esc(it.id)}')">Remove</button>`;
       return `<div class="item">
         <div class="title">${esc(it.title)}</div>
-        <div class="bar"><div style="width:${pct}%"></div></div>
+        <div class="bar${d.indet ? " indet" : ""}"><div${delay || ` style="width:${pct}%"`}></div></div>
         <div class="meta">
-          <span class="state-${esc(it.state)}">${esc(info)} (${pct}%)</span>
+          <span class="state-${esc(it.state)}">${esc(d.label)}${d.anim ? `<span class="dots">${dots()}</span>` : ""}</span>
           <span>${retry} ${cancel}</span>
         </div>
+        ${d.hint ? `<div class="hint">${esc(d.hint)}</div>` : ""}
       </div>`;
     }).join("");
   } catch (e) {

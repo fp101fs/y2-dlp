@@ -15,6 +15,7 @@ from typing import Any, Callable
 
 from .config import Config, DEFAULT_SDCARD_ROOT
 from .runner import (
+    PHASE_DETAILS,
     ProgressUpdate,
     get_yt_dlp_version,
     run_download,
@@ -87,10 +88,25 @@ class QueueItem:
     eta: str = ""
     error: str = ""
     output_path: str = ""
+    # Real yt-dlp phase (runner.PHASES) while active, "" otherwise; detail is
+    # a short human label ("Solving YouTube challenge"); phase_started_at feeds
+    # phase_elapsed so clients can show how long the current phase has run.
+    phase: str = ""
+    detail: str = ""
+    phase_started_at: float = 0.0
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
 
+    def set_phase(self, phase: str, detail: str = "") -> None:
+        if phase != self.phase:
+            self.phase_started_at = time.time() if phase else 0.0
+        self.phase = phase
+        self.detail = detail
+
     def to_dict(self) -> dict[str, Any]:
+        elapsed = (
+            max(0, int(time.time() - self.phase_started_at)) if self.phase_started_at else 0
+        )
         return {
             "id": self.id,
             "url": self.url,
@@ -102,6 +118,9 @@ class QueueItem:
             "eta": self.eta,
             "error": self.error,
             "output_path": self.output_path,
+            "phase": self.phase,
+            "detail": self.detail,
+            "phase_elapsed": elapsed,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
         }
@@ -205,6 +224,7 @@ class DownloadManager:
                 target.error = "Cancelled"
                 target.speed = ""
                 target.eta = ""
+                target.set_phase("")
                 target.updated_at = time.time()
             else:
                 self._items = [it for it in self._items if it.id != item_id]
@@ -227,6 +247,7 @@ class DownloadManager:
             target.speed = ""
             target.eta = ""
             target.error = ""
+            target.set_phase("")
             target.updated_at = time.time()
             self._cancelled_ids.discard(item_id)
             self._cond.notify_all()
@@ -395,6 +416,7 @@ class DownloadManager:
                 next_item.speed = ""
                 next_item.eta = ""
                 next_item.error = ""
+                next_item.set_phase("starting", PHASE_DETAILS["starting"])
                 next_item.updated_at = time.time()
                 self._active_id = next_item.id
             self.write_status()
@@ -406,6 +428,7 @@ class DownloadManager:
             with self._lock:
                 item.state = "error"
                 item.error = sd_err
+                item.set_phase("")
                 item.updated_at = time.time()
                 self._active_id = None
                 self._active_proc = None
@@ -423,6 +446,8 @@ class DownloadManager:
                     item.speed = upd.speed
                 if upd.eta is not None:
                     item.eta = upd.eta
+                if upd.phase is not None:
+                    item.set_phase(upd.phase, upd.detail or "")
                 if upd.output_path:
                     item.output_path = upd.output_path
                     if item.title == item.url:
@@ -457,6 +482,7 @@ class DownloadManager:
                 item.error = last_err or f"yt-dlp exited with code {rc}"
                 item.speed = ""
                 item.eta = ""
+            item.set_phase("")
             item.updated_at = time.time()
             self._trim_history_locked()
         self.write_status()

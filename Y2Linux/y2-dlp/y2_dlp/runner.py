@@ -24,13 +24,47 @@ PROGRESS_RE = re.compile(
 )
 DEST_RE = re.compile(r"^\[(?:download|ExtractAudio)\]\s+Destination:\s+(?P<path>.+)$")
 ARCHIVE_RE = re.compile(r"^\[download\].*has already been recorded in the archive")
-CONVERT_PREFIXES = (
-    "[ExtractAudio]",
-    "[Metadata]",
-    "[EmbedThumbnail]",
-    "[Fixup",
-    "[Merger]",
+
+# Phases a download moves through, in order. "starting" covers yt-dlp's own
+# start-up (~20 s on the MT6582, no output), "extracting" the page/player
+# fetches, "solving" YouTube's JS challenge in QuickJS (~110 s on the Y2).
+# "converting" is a real re-encode (ffmpeg); "finishing" is the fast tail:
+# container fixup, metadata, cover art.
+PHASES = ("starting", "extracting", "solving", "downloading", "converting", "finishing")
+PREPARING_PHASES = ("starting", "extracting", "solving")
+
+# Real yt-dlp 2026.12 output lines, captured on the Y2 (-f bestaudio -x
+# --audio-format m4a --embed-metadata --embed-thumbnail --newline):
+#   [youtube] Extracting URL: https://www.youtube.com/watch?v=...
+#   [youtube] <id>: Downloading webpage | tv samsung client config | player ...
+#   [youtube] [jsc:quickjs] Solving JS challenges using quickjs
+#   [youtube] <id>: Downloading m3u8 information
+#   [info] <id>: Downloading 1 format(s): 140
+#   [info] Downloading video thumbnail 41 ...
+#   [download] Destination: /media/sd/.../Song.webm
+#   [download]  48.3% of    2.07MiB at    3.45MiB/s ETA 00:00
+#   [FixupM4a] Correcting container of "/media/sd/.../Song.m4a"
+#   [ExtractAudio] Destination: /media/sd/.../Song.m4a        (re-encode follows)
+#   [ExtractAudio] Not converting audio ...; file is already in target format m4a
+#   [Metadata] Adding metadata to "..."
+#   [ThumbnailsConvertor] Converting thumbnail "....webp" to png
+#   [EmbedThumbnail] mutagen: Adding thumbnail to "..."
+SOLVING_RE = re.compile(r"^\[youtube\]\s+\[jsc[^\]]*\]\s+Solving", re.I)
+FINISHING_DETAILS = (
+    ("[Fixup", "Fixing container"),
+    ("[Merger]", "Fixing container"),
+    ("[ExtractAudio] Not converting", "Finishing"),
+    ("[Metadata]", "Adding metadata"),
+    ("[ThumbnailsConvertor]", "Converting cover art"),
+    ("[EmbedThumbnail]", "Embedding cover art"),
 )
+PHASE_DETAILS = {
+    "starting": "Starting yt-dlp",
+    "extracting": "Fetching video info",
+    "solving": "Solving YouTube challenge",
+    "downloading": "",
+    "converting": "Re-encoding audio",
+}
 
 
 @dataclass
@@ -41,6 +75,17 @@ class ProgressUpdate:
     eta: str | None = None
     output_path: str | None = None
     already_archived: bool = False
+    phase: str | None = None  # one of PHASES, or "done"
+    detail: str | None = None  # short human label for the phase
+
+
+def _phase(state: str, phase: str, detail: str | None = None, **kw: object) -> ProgressUpdate:
+    return ProgressUpdate(
+        state=state,
+        phase=phase,
+        detail=PHASE_DETAILS.get(phase, "") if detail is None else detail,
+        **kw,  # type: ignore[arg-type]
+    )
 
 
 @dataclass
@@ -80,7 +125,9 @@ def parse_progress_line(line: str) -> ProgressUpdate | None:
     if not stripped:
         return None
     if ARCHIVE_RE.match(stripped):
-        return ProgressUpdate(state="done", percent=100.0, already_archived=True)
+        return ProgressUpdate(
+            state="done", percent=100.0, already_archived=True, phase="done", detail=""
+        )
     if match := PROGRESS_RE.match(stripped):
         pct = min(100.0, max(0.0, float(match.group("pct"))))
         speed = match.group("speed") or ""
@@ -89,13 +136,21 @@ def parse_progress_line(line: str) -> ProgressUpdate | None:
             speed = ""
         if eta == "Unknown":
             eta = ""
-        return ProgressUpdate(state="downloading", percent=pct, speed=speed, eta=eta)
+        return _phase("downloading", "downloading", percent=pct, speed=speed, eta=eta)
     if match := DEST_RE.match(stripped):
         dest = match.group("path").strip()
-        state = "converting" if stripped.startswith("[ExtractAudio]") else "downloading"
-        return ProgressUpdate(state=state, output_path=dest)
-    if stripped.startswith(CONVERT_PREFIXES):
-        return ProgressUpdate(state="converting", percent=100.0, speed="", eta="")
+        if stripped.startswith("[ExtractAudio]"):
+            return _phase("converting", "converting", output_path=dest, speed="", eta="")
+        return _phase("downloading", "downloading", output_path=dest)
+    for prefix, detail in FINISHING_DETAILS:
+        if stripped.startswith(prefix):
+            return _phase("converting", "finishing", detail, percent=100.0, speed="", eta="")
+    if stripped.startswith("[ExtractAudio]"):
+        return _phase("converting", "converting", percent=100.0, speed="", eta="")
+    if SOLVING_RE.match(stripped):
+        return _phase("downloading", "solving")
+    if stripped.startswith(("[youtube]", "[info]", "[generic]")):
+        return _phase("downloading", "extracting")
     return None
 
 
@@ -220,6 +275,20 @@ def _yt_dlp_env() -> dict[str, str]:
     return env
 
 
+def native_audio_selector(audio_format: str) -> str:
+    """Prefer a stream already in the target codec so -x only remuxes.
+
+    On the MT6582 re-encoding YouTube's Opus to AAC takes ~30 s for a 2-minute
+    track; YouTube's native m4a (format 140, AAC) needs no re-encode (measured:
+    post-processing 30 s -> ~2 s) and avoids a lossy-to-lossy transcode.
+    """
+    if audio_format == "m4a":
+        return "bestaudio[ext=m4a]/bestaudio"
+    if audio_format == "opus":
+        return "bestaudio[acodec=opus]/bestaudio"
+    return "bestaudio"
+
+
 def build_download_cmd(cfg: Config, url: str) -> list[str]:
     """Build the yt-dlp command for audio-only download to microSD."""
     out_dir = cfg.validate_output_dir(cfg.output_dir)
@@ -228,7 +297,7 @@ def build_download_cmd(cfg: Config, url: str) -> list[str]:
     cmd = [
         cfg.yt_dlp_bin,
         "-f",
-        "bestaudio",
+        native_audio_selector(fmt),
         "-x",
         "--audio-format",
         fmt,

@@ -53,6 +53,57 @@ class RunnerParserTests(unittest.TestCase):
         self.assertEqual(u3.state, "done")
         self.assertTrue(u3.already_archived)
 
+    def test_native_audio_selector_avoids_reencode(self) -> None:
+        for fmt, want in (
+            ("m4a", "bestaudio[ext=m4a]/bestaudio"),
+            ("opus", "bestaudio[acodec=opus]/bestaudio"),
+            ("mp3", "bestaudio"),
+        ):
+            cfg = Config(audio_format=fmt, output_dir="/media/sd/Music/y2-dlp")
+            cmd = build_download_cmd(cfg, "https://www.youtube.com/watch?v=abc123")
+            self.assertEqual(cmd[cmd.index("-f") + 1], want)
+
+    def test_parse_real_phase_lines(self) -> None:
+        # Captured from yt-dlp 2026.12.12 on the Y2 (see runner.py).
+        cases = [
+            ("[youtube] Extracting URL: https://www.youtube.com/watch?v=LrM_Y39Gmhk",
+             "downloading", "extracting", "Fetching video info"),
+            ("[youtube] LrM_Y39Gmhk: Downloading player 1ba5f3ca-tcl",
+             "downloading", "extracting", "Fetching video info"),
+            ("[youtube] [jsc:quickjs] Solving JS challenges using quickjs",
+             "downloading", "solving", "Solving YouTube challenge"),
+            ("[info] LrM_Y39Gmhk: Downloading 1 format(s): 140",
+             "downloading", "extracting", "Fetching video info"),
+            ("[download]  48.3% of    2.07MiB at    3.45MiB/s ETA 00:00",
+             "downloading", "downloading", ""),
+            ("[download] 100% of    2.01MiB in 00:00:00 at 3.01MiB/s",
+             "downloading", "downloading", ""),
+            ('[FixupM4a] Correcting container of "/media/sd/Music/y2-dlp/A/S.m4a"',
+             "converting", "finishing", "Fixing container"),
+            ("[ExtractAudio] Destination: /media/sd/Music/y2-dlp/A/S.m4a",
+             "converting", "converting", "Re-encoding audio"),
+            ("[ExtractAudio] Not converting audio /media/sd/Music/y2-dlp/A/S.m4a; "
+             "file is already in target format m4a",
+             "converting", "finishing", "Finishing"),
+            ('[Metadata] Adding metadata to "/media/sd/Music/y2-dlp/A/S.m4a"',
+             "converting", "finishing", "Adding metadata"),
+            ('[ThumbnailsConvertor] Converting thumbnail "/x/S.webp" to png',
+             "converting", "finishing", "Converting cover art"),
+            ('[EmbedThumbnail] mutagen: Adding thumbnail to "/x/S.m4a"',
+             "converting", "finishing", "Embedding cover art"),
+        ]
+        for line, state, phase, detail in cases:
+            with self.subTest(line=line):
+                upd = parse_progress_line(line)
+                assert upd is not None
+                self.assertEqual((upd.state, upd.phase, upd.detail), (state, phase, detail))
+        self.assertAlmostEqual(
+            parse_progress_line("[download] 100% of    2.01MiB in 00:00:00 at 3.01MiB/s").percent or 0,
+            100.0,
+        )
+        self.assertIsNone(parse_progress_line("[debug] Loaded 1748 extractors"))
+        self.assertIsNone(parse_progress_line("WARNING: something"))
+
     def test_parse_search_json_lines(self) -> None:
         sample = "\n".join(
             [
@@ -104,8 +155,7 @@ class RunnerParserTests(unittest.TestCase):
     def test_build_download_cmd_defaults(self) -> None:
         cfg = Config(audio_format="opus", output_dir="/media/sd/Music/y2-dlp")
         cmd = build_download_cmd(cfg, "https://www.youtube.com/watch?v=abc123")
-        self.assertIn("-f", cmd)
-        self.assertIn("bestaudio", cmd)
+        self.assertEqual(cmd[cmd.index("-f") + 1], "bestaudio[acodec=opus]/bestaudio")
         self.assertIn("--audio-format", cmd)
         self.assertIn("opus", cmd)
         self.assertIn("--embed-metadata", cmd)
@@ -310,3 +360,49 @@ class DaemonIntegrationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PhaseTrackingTests(unittest.TestCase):
+    def test_active_item_reports_real_phase_and_clears_it_when_done(self) -> None:
+        import threading
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        os.environ["Y2_DLP_ALLOW_ANY_OUTPUT_DIR"] = "1"
+        self.addCleanup(os.environ.pop, "Y2_DLP_ALLOW_ANY_OUTPUT_DIR", None)
+        cfg = Config(
+            output_dir=str(root / "Music"),
+            archive_path=str(root / "archive.txt"),
+            queue_file=str(root / "queue.txt"),
+            config_path=str(root / "config.json"),
+            status_path=str(root / "status.json"),
+            socket_path=str(root / "control.sock"),
+            queue_poll_seconds=0.2,
+        )
+        solving = threading.Event()
+        release = threading.Event()
+
+        def fake_download(_cfg, _url, on_progress, _on_spawn):
+            on_progress(parse_progress_line("[youtube] [jsc:quickjs] Solving JS challenges using quickjs"))
+            solving.set()
+            release.wait(5.0)
+            on_progress(parse_progress_line("[download]  48.3% of    2.07MiB at    3.45MiB/s ETA 00:00"))
+            return 0, ""
+
+        mgr = DownloadManager(cfg, download_fn=fake_download, ip_fn=lambda: "")
+        mgr.start()
+        self.addCleanup(mgr.stop)
+        mgr.enqueue("https://www.youtube.com/watch?v=abc")
+        self.assertTrue(solving.wait(3.0))
+        active = mgr.snapshot()["active"]
+        self.assertEqual(active["state"], "downloading")
+        self.assertEqual(active["phase"], "solving")
+        self.assertEqual(active["detail"], "Solving YouTube challenge")
+        self.assertGreaterEqual(active["phase_elapsed"], 0)
+        release.set()
+        deadline = time.time() + 3.0
+        while time.time() < deadline and mgr.snapshot()["items"][0]["state"] != "done":
+            time.sleep(0.05)
+        item = mgr.snapshot()["items"][0]
+        self.assertEqual((item["state"], item["phase"], item["phase_elapsed"]), ("done", "", 0))

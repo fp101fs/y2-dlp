@@ -63,7 +63,9 @@ fn queue(c: &mut Canvas, ui: &Ui, m: &AppModel, page: &pages::Page, interactive:
 
     // Active download progress banner at the top when downloading or converting.
     if let Some(active) = &ui.y2_dlp.status.active {
-        let (x, w, h) = (12., WIDTH - 24., 66.);
+        let hint = reborn_core::y2_dlp::item_hint(active);
+        let hint_h = if hint.is_some() { 16. } else { 0. };
+        let (x, w, h) = (12., WIDTH - 24., 66. + hint_h);
         c.rrect(x, y, w, h, 12., color::GLASS_FAINT);
         c.text_mid(
             x + 12.,
@@ -74,14 +76,26 @@ fn queue(c: &mut Canvas, ui: &Ui, m: &AppModel, page: &pages::Page, interactive:
             color::TEXT,
         );
         let pct = active.percent.clamp(0.0, 100.0);
-        let detail = reborn_core::y2_dlp::item_summary(active);
+        let frame = ui.y2_dlp.anim_frame;
+        let detail = reborn_core::y2_dlp::item_summary(active, frame);
         c.text_mid(x + 12., y + 36., w - 24., &detail, Face::R13, color::MUTED);
+        if let Some(hint) = &hint {
+            c.text_mid(x + 12., y + 52., w - 24., hint, Face::R11, color::MUTED);
+        }
         let bar_x = x + 12.;
         let bar_w = w - 24.;
-        let bar_y = y + 50.;
+        let bar_y = y + 50. + hint_h;
         c.rrect(bar_x, bar_y, bar_w, 6., 3., color::GLASS);
-        let fill_w = (bar_w * (pct / 100.0)).max(6.0);
-        c.rrect(bar_x, bar_y, fill_w.min(bar_w), 6., 3., accent);
+        if reborn_core::y2_dlp::animates(active) && pct < 100.0 {
+            // No real percentage yet: a short segment steps across the track
+            // with the dots (6 positions, one per 500 ms frame).
+            let seg = bar_w * 0.25;
+            let step = (frame % 6) as f32 / 5.0;
+            c.rrect(bar_x + (bar_w - seg) * step, bar_y, seg, 6., 3., accent);
+        } else {
+            let fill_w = (bar_w * (pct / 100.0)).max(6.0);
+            c.rrect(bar_x, bar_y, fill_w.min(bar_w), 6., 3., accent);
+        }
         y += h + 8.;
     }
 

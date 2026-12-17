@@ -49,6 +49,17 @@ pub struct Y2DlpItem {
     pub error: String,
     #[serde(default)]
     pub output_path: String,
+    /// Real yt-dlp phase parsed by the daemon: `starting`, `extracting`,
+    /// `solving`, `downloading`, `converting`, `finishing`; empty when idle
+    /// (or from a daemon that predates phases).
+    #[serde(default)]
+    pub phase: String,
+    /// Short human label for the phase, e.g. "Solving YouTube challenge".
+    #[serde(default)]
+    pub detail: String,
+    /// Seconds the current phase has been running (daemon clock).
+    #[serde(default)]
+    pub phase_elapsed: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,8 +166,46 @@ pub fn next_output_dir(current: &str) -> &'static str {
     OUTPUT_DIRS[(idx + 1) % OUTPUT_DIRS.len()]
 }
 
-/// Compact secondary status text for a queue item row.
-pub fn item_summary(item: &Y2DlpItem) -> String {
+/// Phases before the first byte arrives: yt-dlp start-up, page/player
+/// fetches and YouTube's JS challenge in QuickJS (~2 min on the MT6582).
+pub fn is_preparing(item: &Y2DlpItem) -> bool {
+    matches!(item.phase.as_str(), "starting" | "extracting" | "solving")
+}
+
+/// Whether the item's status shows animated dots (no real percentage).
+pub fn animates(item: &Y2DlpItem) -> bool {
+    is_preparing(item)
+        || matches!(item.phase.as_str(), "converting" | "finishing")
+        || (item.phase.is_empty() && item.state == "converting")
+}
+
+/// Animated ellipsis for `frame` (advanced every 500 ms): ".", "..", "...".
+pub fn dots(frame: u32) -> &'static str {
+    [".", "..", "..."][(frame % 3) as usize]
+}
+
+/// `m:ss` for a phase's elapsed seconds.
+pub fn format_elapsed(secs: u32) -> String {
+    format!("{}:{:02}", secs / 60, secs % 60)
+}
+
+/// Compact status text for a queue item row; `frame` animates the dots.
+pub fn item_summary(item: &Y2DlpItem, frame: u32) -> String {
+    if is_preparing(item) {
+        return format!("Preparing{}", dots(frame));
+    }
+    match item.phase.as_str() {
+        "converting" => return format!("Converting audio{}", dots(frame)),
+        "finishing" => {
+            let label = if item.detail.is_empty() {
+                "Finishing"
+            } else {
+                item.detail.as_str()
+            };
+            return format!("{label}{}", dots(frame));
+        }
+        _ => {}
+    }
     match item.state.as_str() {
         "downloading" => {
             let pct = item.percent.clamp(0.0, 100.0);
@@ -168,7 +217,7 @@ pub fn item_summary(item: &Y2DlpItem) -> String {
                 format!("Downloading {pct:.0}%")
             }
         }
-        "converting" => "Converting audio…".into(),
+        "converting" => format!("Converting audio{}", dots(frame)),
         "queued" => "Queued".into(),
         "done" => "Done".into(),
         "error" => {
@@ -180,6 +229,24 @@ pub fn item_summary(item: &Y2DlpItem) -> String {
         }
         other => other.into(),
     }
+}
+
+/// Extra line under the summary for slow phases: the real sub-step, how long
+/// it has run, and (while preparing) that the start can take ~2 minutes.
+pub fn item_hint(item: &Y2DlpItem) -> Option<String> {
+    let slow = is_preparing(item) || item.phase == "converting";
+    if !slow {
+        return None;
+    }
+    let mut parts: Vec<String> = Vec::new();
+    if !item.detail.is_empty() {
+        parts.push(item.detail.clone());
+    }
+    parts.push(format_elapsed(item.phase_elapsed));
+    if is_preparing(item) {
+        parts.push("can take about 2 min to start".into());
+    }
+    Some(parts.join(" · "))
 }
 
 #[cfg(test)]
@@ -228,6 +295,44 @@ mod tests {
         assert_eq!(status.wifi_ip, "192.168.1.42");
         assert_eq!(status.config.audio_format, "opus");
         assert_eq!(status.items.len(), 1);
-        assert_eq!(item_summary(&status.items[0]), "42% · 1.2MiB/s · 00:02");
+        assert_eq!(item_summary(&status.items[0], 0), "42% · 1.2MiB/s · 00:02");
+        assert_eq!(item_hint(&status.items[0]), None);
+    }
+
+    #[test]
+    fn summarises_real_phases_with_animated_dots() {
+        let raw = r#"{"id": "a", "state": "downloading", "percent": 0.0,
+            "phase": "solving", "detail": "Solving YouTube challenge", "phase_elapsed": 65}"#;
+        let mut item: Y2DlpItem = serde_json::from_str(raw).expect("item JSON");
+        assert!(is_preparing(&item) && animates(&item));
+        assert_eq!(item_summary(&item, 0), "Preparing.");
+        assert_eq!(item_summary(&item, 1), "Preparing..");
+        assert_eq!(item_summary(&item, 2), "Preparing...");
+        assert_eq!(item_summary(&item, 3), "Preparing.");
+        assert_eq!(
+            item_hint(&item).as_deref(),
+            Some("Solving YouTube challenge · 1:05 · can take about 2 min to start")
+        );
+
+        item.state = "converting".into();
+        item.phase = "converting".into();
+        item.detail = "Re-encoding audio".into();
+        item.phase_elapsed = 12;
+        assert_eq!(item_summary(&item, 1), "Converting audio..");
+        assert_eq!(
+            item_hint(&item).as_deref(),
+            Some("Re-encoding audio · 0:12")
+        );
+
+        item.phase = "finishing".into();
+        item.detail = "Embedding cover art".into();
+        assert_eq!(item_summary(&item, 2), "Embedding cover art...");
+        assert_eq!(item_hint(&item), None);
+
+        // A daemon without phases still reads as before.
+        let legacy: Y2DlpItem =
+            serde_json::from_str(r#"{"state": "converting"}"#).expect("legacy JSON");
+        assert_eq!(item_summary(&legacy, 0), "Converting audio.");
+        assert!(animates(&legacy));
     }
 }

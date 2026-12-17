@@ -14,6 +14,9 @@ pub struct Y2DlpView {
     pub search_results: Vec<Y2DlpSearchResult>,
     pub searching: bool,
     pub search_error: Option<String>,
+    /// Advanced every 500 ms by the runtime while the active download shows
+    /// animated dots ("Preparing." -> ".." -> "...").
+    pub anim_frame: u32,
 }
 
 impl Y2DlpView {
@@ -39,7 +42,7 @@ pub(crate) fn hub_page(ui: &Ui) -> Page {
     let active_note = if !ui.y2_dlp.daemon_online {
         "Service offline".to_owned()
     } else if let Some(active) = &ui.y2_dlp.status.active {
-        format!("{}% · {}", active.percent.round() as i32, active.state)
+        y2_dlp::item_summary(active, ui.y2_dlp.anim_frame)
     } else if ui.y2_dlp.status.queued_count > 0 {
         format!("{} queued", ui.y2_dlp.status.queued_count)
     } else {
@@ -93,7 +96,7 @@ pub(crate) fn queue_page(ui: &Ui) -> Page {
     for item in ui.y2_dlp.status.items.iter().rev() {
         rows.push(
             Item::new(item.title.clone(), format!("y2dlp_item:{}", item.id))
-                .with_secondary(y2_dlp::item_summary(item)),
+                .with_secondary(y2_dlp::item_summary(item, ui.y2_dlp.anim_frame)),
         );
     }
     if ui
