@@ -9,7 +9,13 @@ plus square album art.
 A wrong match is worse than none, so a result is used only when all of these
 hold, else the title rules' tags stay as they are:
 
-- its length is within DURATION_SLACK seconds of the audio's;
+- its length is within DURATION_SLACK seconds of the audio's, or, for an
+  official music video ("(Official Video)", "Official Music Video", ...),
+  within MUSIC_VIDEO_SLACK of the album take's: videos add intros and outros
+  or are edits ("Take On Me" 244 s vs 228.5 s, "Sweet Child O' Mine" 303 s vs
+  356 s). In that wider window a track from a live album ("Live",
+  "Unplugged", "In Concert") is not used, as live albums often name tracks
+  without "(Live)";
 - its song name is the title's, ignoring case, punctuation, accents and
   version notes ("(Remastered 2009)", "feat. X"): a "(Live)" or "(Remix)" on
   one side and not the other is a different recording, so no match;
@@ -22,8 +28,16 @@ Of the results that pass, the original album wins over a single, an EP or a
 compilation ("Greatest Hits", "Various Artists"), then the earliest year, then
 the plain album over a deluxe edition. "Remaster(ed)" notes are dropped from
 song and album names.
-YouTube Music tracks (real artist/track metadata) and full-album uploads are
-never looked up.
+A full-album upload ("Artist - Album (Full Album)", 0.2.5) is looked up as an
+album instead. Apple's album search misses many albums ("Korn Life Is
+Peachy": no results), so it is a song search for the artist and album name,
+and a result counts for its album: the album name must be the upload's
+(ignoring remaster, deluxe, anniversary and similar notes and years, as there
+is no length to compare), the artist exactly the same ("Korn", not "Korn
+Tribute Band"), and singles and EPs don't count; the original album first as
+above. A match sets album, album artist, year, genre and the square cover;
+the file stays one file, titled after the album.
+YouTube Music tracks (real artist/track metadata) are never looked up.
 
 Searches are cached in CACHE_PATH (on /data, writable while the microSD is
 protected) for CACHE_DAYS, and spaced MIN_INTERVAL apart: Apple allows about
@@ -52,7 +66,8 @@ CACHE_DAYS = 30
 CACHE_MAX_ENTRIES = 5000
 TIMEOUT = 10.0
 MIN_INTERVAL = 3.2  # seconds between searches (~20/min)
-DURATION_SLACK = 5.0  # seconds: music videos often add a short intro
+DURATION_SLACK = 5.0  # seconds: same recording, give or take silence
+MUSIC_VIDEO_SLACK = 0.20  # of the album take's length, for official music videos
 ARTWORK_SIZE = 600
 USER_AGENT = f"y2-dlp/{__version__} (Innioasis Y2 music downloader)"
 ONLINE_ENV = "Y2_DLP_ONLINE_TAGS"  # "0" turns lookups off (set by runner.py)
@@ -88,6 +103,7 @@ class Found:
     disc_count: int
     artwork_url: str
     track_id: int
+    whole_album: bool = False  # an album match for a full-album upload
 
     def summary(self) -> str:
         bits = [self.album, self.year]
@@ -108,10 +124,26 @@ _REMASTER = re.compile(r"\bremaster(ed)?\b", re.IGNORECASE)
 _ALBUM_KIND = re.compile(r"\s+-\s+(single|ep)$", re.IGNORECASE)
 _COMPILATION = re.compile(
     r"\b(greatest\s+hits|best\s+of|the\s+essential|hits|collection|anthology|"
-    r"gold|ultimate|now\s+that'?s|years|definitive|playlist|karaoke)\b",
+    r"gold|ultimate|now\s+that'?s|years|definitive|playlist|karaoke|the\s+singles)\b",
     re.IGNORECASE,
 )
 _EDITION = re.compile(r"\b(deluxe|expanded|anniversary|edition|special|bonus)\b", re.IGNORECASE)
+_MUSIC_VIDEO = re.compile(
+    r"\b(official\s+(?:(?:hd|hq|4k)\s+)?(?:music\s+)?video|music\s+video|video\s*clip|"
+    r"video\s+oficial|clip\s+officiel)\b",
+    re.IGNORECASE,
+)
+_LIVE_ALBUM = re.compile(r"\b(live|unplugged|in\s+concert)\b", re.IGNORECASE)
+# Album-name words that only say which edition it is: dropped on both sides.
+_ALBUM_NOTE_GROUP = re.compile(
+    r"\b(remaster(ed)?|remix(ed)?|deluxe|expanded|extended|edition|anniversary|special|bonus|"
+    r"reissue|version|original\s+mix|full\s+(album|ep|cd))\b",
+    re.IGNORECASE,
+)
+_ALBUM_NOTE_WORDS = frozenset(
+    "remaster remastered deluxe expanded extended edition anniversary special bonus reissue "
+    "version and".split()
+)
 _ARTIST_STOP = {"the", "and", "feat", "ft", "featuring", "with", "x", "vs"}
 _CHANNEL_TAIL = re.compile(r"(vevo|official|topic|music|tv)+$")
 
@@ -142,6 +174,16 @@ def title_key(title: str) -> str:
     return fold(_FEAT_TAIL.sub("", _drop_groups(title, _VERSION_WORDS)))
 
 
+def album_key(name: str) -> str:
+    """An album name for comparing: edition notes, years and ordinals dropped
+    ("Rust in Peace Remastered & Extended" ~ "Rust In Peace (2004 Remix / Remaster)")."""
+    name = _ALBUM_KIND.sub("", name)
+    words = fold(_drop_groups(name, _ALBUM_NOTE_GROUP)).split()
+    return " ".join(
+        w for w in words if w not in _ALBUM_NOTE_WORDS and not re.fullmatch(r"\d{4}|\d+(st|nd|rd|th)", w)
+    )
+
+
 def artist_tokens(artist: str) -> set[str]:
     return set(fold(artist).split()) - _ARTIST_STOP
 
@@ -164,6 +206,12 @@ def channel_is_artist(channel: str, artist: str) -> bool:
     if not c or not a:
         return False
     return c == a or _CHANNEL_TAIL.sub("", c) == a
+
+
+def is_music_video(video_title: str) -> bool:
+    """"(Official Video)", "Official Music Video", "[Official HD Video]", ...;
+    not "Official Audio", lyric videos or visualizers (those are the album take)."""
+    return bool(_MUSIC_VIDEO.search(video_title))
 
 
 def _seconds(result: dict[str, Any]) -> float | None:
@@ -198,12 +246,21 @@ class Query:
     artist: str  # from "Artist - Song", else ""
     title: str  # the cleaned video title (no-dash titles)
     channel: str
+    music_video: bool = False  # an official video: wider length window
+
+    def length_agrees(self, result: dict[str, Any], seconds: float, duration: float) -> bool:
+        gap = abs(seconds - duration)
+        if gap <= DURATION_SLACK:
+            return True
+        if not self.music_video or gap > MUSIC_VIDEO_SLACK * seconds:
+            return False
+        return not _LIVE_ALBUM.search(str(result.get("collectionName") or ""))
 
     def accepts(self, result: dict[str, Any], duration: float) -> bool:
         if result.get("wrapperType", "track") != "track" or result.get("kind", "song") != "song":
             return False
         seconds = _seconds(result)
-        if seconds is None or abs(seconds - duration) > DURATION_SLACK:
+        if seconds is None or not self.length_agrees(result, seconds, duration):
             return False
         r_artist = str(result.get("artistName") or "")
         r_track = str(result.get("trackName") or "")
@@ -223,11 +280,12 @@ def make_query(video_title: str, channel: str) -> Query | None:
     if split is not None:
         if split.album:  # a whole album in one file: no single track matches
             return None
-        return Query(f"{split.artist} {split.track}", split.track, split.artist, "", channel)
+        return Query(f"{split.artist} {split.track}", split.track, split.artist, "", channel,
+                     is_music_video(video_title))
     title = clean_title(video_title)
     if not fold(title):
         return None
-    return Query(title, title, "", title, channel)
+    return Query(title, title, "", title, channel, is_music_video(video_title))
 
 
 def best_match(query: Query, results: list[dict[str, Any]], duration: float | None) -> dict[str, Any] | None:
@@ -235,6 +293,54 @@ def best_match(query: Query, results: list[dict[str, Any]], duration: float | No
         return None
     ok = [r for r in results if query.accepts(r, duration)]
     return min(ok, key=lambda r: _rank(r, duration)) if ok else None
+
+
+@dataclass(frozen=True)
+class AlbumQuery:
+    """A full-album upload: "Artist - Album (Full Album)"."""
+
+    term: str
+    artist: str
+    album: str  # the title rules' album name
+
+    def accepts(self, result: dict[str, Any]) -> bool:
+        """A song search result whose album is this one."""
+        if result.get("wrapperType", "track") != "track" or result.get("kind", "song") != "song":
+            return False
+        r_album = str(result.get("collectionName") or "")
+        r_artist = str(result.get("collectionArtistName") or result.get("artistName") or "")
+        key = album_key(self.album)
+        # No length to compare, so the artist must be the same one, not a part
+        # of it: "Korn" is not "Korn Tribute Band".
+        return (
+            bool(key)
+            and not _ALBUM_KIND.search(r_album)
+            and album_key(r_album) == key
+            and _compact(r_artist) == _compact(self.artist)
+        )
+
+
+def _album_term(artist: str, album: str) -> str:
+    """"Megadeth Peace Sells but Who's Buying" from "Peace Sells… but Who’s
+    Buying? (Original Mix)": iTunes finds nothing with the notes left in."""
+    text = _drop_groups(album, _ALBUM_NOTE_GROUP).replace("\u2019", "'")
+    words = [
+        w for w in re.sub(r"[^\w']+", " ", text).split()
+        if w.casefold() not in _ALBUM_NOTE_WORDS and not re.fullmatch(r"\d{4}|\d+(st|nd|rd|th)", w, re.IGNORECASE)
+    ]
+    return " ".join([artist, *words])
+
+
+def make_album_query(video_title: str) -> AlbumQuery | None:
+    split = split_title(video_title)
+    if split is None or not split.album:
+        return None
+    return AlbumQuery(_album_term(split.artist, split.album), split.artist, split.album)
+
+
+def best_album(query: AlbumQuery, results: list[dict[str, Any]]) -> dict[str, Any] | None:
+    ok = [r for r in results if query.accepts(r)]
+    return min(ok, key=lambda r: _rank(r, 0.0)) if ok else None
 
 
 def _int(value: Any) -> int:
@@ -263,6 +369,27 @@ def to_found(result: dict[str, Any]) -> Found:
         disc_count=_int(result.get("discCount")),
         artwork_url=art,
         track_id=_int(result.get("trackId")),
+    )
+
+
+def album_found(result: dict[str, Any]) -> Found:
+    """An album match: the file is the whole album, so its title is the album's."""
+    found = to_found(result)
+    name = _drop_groups(found.album, _ALBUM_NOTE_GROUP) or found.album
+    return Found(
+        artist=str(result.get("collectionArtistName") or found.artist).strip(),
+        track=name,
+        album=name,
+        album_artist=found.album_artist,
+        year=found.year,
+        genre=found.genre,
+        track_no=0,
+        track_count=0,
+        disc_no=0,
+        disc_count=0,
+        artwork_url=found.artwork_url,
+        track_id=0,
+        whole_album=True,
     )
 
 
@@ -376,9 +503,12 @@ class Lookup:
 
     def find(self, video_title: str, channel: str, duration: float | None) -> tuple[Found | None, str]:
         """(match, why not). Raises LookupFailed if the search could not be made."""
+        album = make_album_query(video_title)
+        if album is not None:
+            return self.find_album(album)
         query = make_query(video_title, channel)
         if query is None:
-            return None, "full album upload" if split_title(video_title) else "nothing to search for"
+            return None, "nothing to search for"
         if duration is None or duration <= 0:
             return None, "length unknown"
         results = self.search(query.term)
@@ -388,6 +518,15 @@ class Lookup:
         if best is None:
             return None, f"none of {len(results)} results matched"
         return to_found(best), ""
+
+    def find_album(self, query: AlbumQuery) -> tuple[Found | None, str]:
+        results = self.search(query.term)
+        if not results:
+            return None, "no results"
+        best = best_album(query, results)
+        if best is None:
+            return None, f"the album is not among {len(results)} results"
+        return album_found(best), ""
 
     def artwork(self, url: str) -> bytes:
         """The JPEG cover; raises LookupFailed."""

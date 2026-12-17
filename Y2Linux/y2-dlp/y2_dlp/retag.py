@@ -22,12 +22,14 @@ so running it again changes nothing. Artist, title, album and album artist
 change; cover art and every other tag stay, and files are neither moved nor
 renamed.
 
-`--online` (0.2.4) also looks each of these files (to retag or done, no
-album yet) up on iTunes as new downloads are (y2_dlp/lookup.py), using the
-file's own length for the match. A match writes artist, title, album, album
-artist, year, genre, track and disc number and square cover art; no match
-leaves the title rules' tags. A matched file has an album, so later runs
-leave it alone.
+`--online` (0.2.4) also looks each of these files (to retag or done) up on
+iTunes as new downloads are (y2_dlp/lookup.py), using the file's own length
+for the match. A match writes artist, title, album, album artist, year,
+genre, track and disc number and square cover art; no match leaves the title
+rules' tags. A matched song has an album, so later runs leave it alone. A
+full-album upload (0.2.5) is looked up as an album: a match writes artist,
+album (and the title, the album's name), album artist, year, genre and cover;
+once its tags read as the match, later runs leave it alone too.
 """
 
 from __future__ import annotations
@@ -67,6 +69,7 @@ class Tags:
     album_artist: str = ""
     url: str = ""
     description: str = ""
+    year: str = ""
 
 
 @dataclass
@@ -210,6 +213,7 @@ def read_tags(audio: Any) -> Tags | None:
             album_artist=_first(t.get("aART")),
             url=_first(t.get("\xa9cmt")),
             description=_first(t.get("ldes")) or _first(t.get("desc")),
+            year=_first(t.get("\xa9day")),
         )
     if kind == "vorbis":
         return Tags(
@@ -219,6 +223,7 @@ def read_tags(audio: Any) -> Tags | None:
             album_artist=_first(t.get("albumartist")) or _first(t.get("album_artist")),
             url=_first(t.get("purl")) or _first(t.get("comment")),
             description=_first(t.get("description")) or _first(t.get("synopsis")),
+            year=_first(t.get("date")),
         )
     if kind == "id3":
         url = _first(t.get("TXXX:purl"))
@@ -234,6 +239,7 @@ def read_tags(audio: Any) -> Tags | None:
             album_artist=_first(t.get("TPE2")),
             url=url,
             description=_first(t.get("TXXX:description")) or _first(t.get("TXXX:synopsis")),
+            year=_first(t.get("TDRC")),
         )
     return None
 
@@ -427,12 +433,12 @@ def _plan_online(p: Plan, audio: Any, tags: Tags, folder: str, stem: str, online
     """Turn a file the title rules handle (retag or done) into an iTunes match."""
     if p.action not in (RETAG, DONE):
         return
-    target = p.new or _current(tags)
-    if target.album:  # a full album upload
-        return
     found, why = online.find(video_title(stem), folder, _duration(audio))
     if found is None:
         p.note = f"no iTunes match: {why}"
+        return
+    if p.action == DONE and _written(tags, found) and tags.year == found.year:
+        p.reason = "already matched on iTunes"
         return
     p.reason = "matched on iTunes" if p.action == DONE else f"{p.reason}; matched on iTunes"
     p.action, p.found, p.new = RETAG, found, _found_split(found)
@@ -494,7 +500,7 @@ def retag_file(
         tags = read_tags(audio)
         action, reason, want = classify(tags, folder, _stem(path))
         if found is not None:
-            if action not in (RETAG, DONE) or (want or _current(tags)).album:
+            if action not in (RETAG, DONE) or bool((want or _current(tags)).album) != found.whole_album:
                 return f"changed since the dry run: {reason}"
             set_tags(audio, _found_split(found), album_artist=found.album_artist)
             set_extras(audio, found, art)

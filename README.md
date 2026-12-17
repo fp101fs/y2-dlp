@@ -286,19 +286,24 @@ image's `/usr/lib/y2-dlp`.
   (`--plugin-dirs`, yt-dlp ≥ 2025.02). Files are named after the video title and go to
   `Music/y2-dlp/<artist, or channel>/`.
 - **iTunes lookup (0.2.4).** Ordinary uploads are also searched on Apple's iTunes Search
-  API (free, no key). Only a confident match is used: length within 5 s, the same song name
+  API (free, no key). Only a confident match is used: length within 5 s (within 20% of the
+  album take for official music videos, which add intros or are edits; live albums excluded
+  then), the same song name
   (version notes like "(Remastered)" ignored, "(Live)"/"(Remix)" not) and an agreeing artist
   (from the title, or the channel for titles without " - "). A match adds the real artist,
   album, year, genre, track/disc number and the square album cover; anything else keeps the
-  title rules' tags. Rules in `y2_dlp/lookup.py`, cache in `/data/y2-dlp/itunes-cache.json`.
+  title rules' tags. A full-album upload ("Artist - Album (Full Album)", 0.2.5) is looked up
+  as an album: same artist exactly, same album name (edition notes ignored), original album
+  first; it gets the album's year, genre and square cover and stays one file. Rules in
+  `y2_dlp/lookup.py`, cache in `/data/y2-dlp/itunes-cache.json`.
   On by default; turn it off in the web UI, with `y2-dlp online-tags off`, or with
   `"online_tags": false` in `config.json` (a lookup sends the video title to Apple).
   Measured on the Y2 (0.2.4): an uncached lookup adds ~1.2 s to a download (search 0.44 s,
   600x600 cover 0.80 s); a download takes ~2.2–2.5 min end to end, almost all of it
   YouTube's challenge solve. "Rick Astley - Never Gonna Give You Up (Official Video)" matched
-  (*Whenever You Need Somebody*, 1987, Pop, 1/10, square cover); official videos with an
-  intro or a video edit usually don't ("Take On Me" 244 s vs 228.5 s on the album, "Africa"
-  271 s vs 295 s) and keep the title rules' tags. "Official Audio" uploads match best. An
+  (*Whenever You Need Somebody*, 1987, Pop, 1/10, square cover). In 0.2.4 official videos
+  with an intro or a video edit didn't match ("Take On Me" 244 s vs 228.5 s on the album,
+  "Africa" 271 s vs 295 s); 0.2.5's wider window for official videos matches them. An
   unplugged download over Wi-Fi was written and tagged normally.
 - **Fixing older downloads:** `y2-dlp retag` lists how files downloaded before 0.2.3 would
   be re-tagged by these rules (channel or video title as artist); `y2-dlp retag --apply`
@@ -308,7 +313,8 @@ image's `/usr/lib/y2-dlp`.
   genre, track number, square cover); new searches are ~3 s apart, so ~25 min for 500 songs
   the first time; cached ones are instant. Measured on the Y2 (0.2.4) over a 23-file card:
   dry run 56 s (2 iTunes matches, 3 full-album uploads retagged by title, 17 with no match),
-  `--apply` 9 s from the cache.
+  `--apply` 9 s from the cache. With 0.2.5 a second run matched 12 more (6 official videos,
+  6 full-album uploads): dry run 18 s, `--apply` 19 s.
 - Useful on-device checks: `ffmpeg -hide_banner -filters | grep scale`,
   `/data/y2-dlp/y2-dlp --version`, `/data/y2-dlp/y2-dlp status`,
   `curl -s http://127.0.0.1:8080/api/status`, `y2-platform media status --json`,

@@ -4,6 +4,48 @@ y2-dlp has its own version (`y2_dlp/__init__.py`, shown by `y2-dlp --version` an
 `version` in `/api/status`), independent of the Y2Linux/Y2Reborn base release it is
 built on (`1.0.0-beta.9.3.70`).
 
+## 0.2.5
+
+- **Official music videos match on iTunes despite a different length.** A
+  video titled "(Official Video)", "Official Music Video", "[Official HD
+  Video]", "Videoclip", "Video Oficial" or "Clip Officiel" may now differ from
+  the album take by up to 20% of the album take's length (was 5 s): videos add
+  intros and outros or are shorter edits. In that wider window a track from a
+  live album ("Live", "Unplugged", "In Concert") is not used. "Official
+  Audio", lyric videos, visualizers and other uploads keep the 5 s rule, and
+  the song name and artist must still agree as before. On the developer's
+  card, the 6 official videos with no match in 0.2.4 now match their studio
+  albums: "Take On Me" (244 s vs 228.5 s), "Africa" (271 s vs 295 s),
+  "Smells Like Teen Spirit" (278 s vs 301 s), "Perfect" (282 s vs 263 s),
+  "Schism" (446 s vs 408 s) and "Sweet Child O' Mine" (303 s vs 356 s).
+- **Full-album uploads are looked up as albums.** "Artist - Album (Full
+  Album)" uploads were never looked up; now they get the album's year, genre,
+  album artist and square cover, and the album's name as album and title
+  (still one file: nothing is split). Apple's album search finds nothing for
+  many albums ("Korn Life Is Peachy"), so it is one song search for the artist
+  and album name, and a result counts for its album: the album name must be
+  the upload's, ignoring remaster, deluxe, anniversary and similar notes and
+  years ("Rust in Peace Remastered & Extended" ~ "Rust In Peace (2004 Remix /
+  Expanded Edition)"); the artist must be exactly the same ("Korn", not "Korn
+  Tribute Band"), as there is no length to compare; singles and EPs don't
+  count; the original album wins, and edition notes are dropped from the name
+  ("As The Palaces Burn (10th Anniversary Deluxe Edition)" -> "As The Palaces
+  Burn"). Uploads without " - " ("LAMB OF GOD Sacrament FULL ALBUM") are not
+  album uploads to the title rules and are still looked up as songs.
+  `retag --online` now looks up album files too and leaves one alone once its
+  tags read as the match.
+- "The Singles ..." albums (e.g. a-ha's *The Singles 1984-2004*) count as
+  compilations, so the studio album wins over them.
+- Run `y2-dlp retag --online` to look up songs already on the card again
+  (searches from the last 30 days are cached, so it is quick). On the
+  developer's Y2 (0.2.5 pushed over SSH), the dry run over the 23-file card
+  took 18 s and matched 12: the 6 official videos above and all 6 "Artist -
+  Album (Full Album)" uploads (Korn *Korn* and *Life Is Peachy*, Megadeth
+  *Peace Sells... But Who's Buying?* and *Rust In Peace*, Lamb of God *As The
+  Palaces Burn*, ODESZA *A Moment Apart*). `--apply` wrote all 12 in 19 s
+  (square covers, full-length audio intact); a dry run afterwards had nothing
+  left to retag.
+
 ## 0.2.4
 
 - **Tags and cover art are looked up on iTunes.** An ordinary upload (not

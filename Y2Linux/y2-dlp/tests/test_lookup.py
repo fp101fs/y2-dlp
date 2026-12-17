@@ -65,6 +65,20 @@ RICK = [
 ]
 
 
+def album(artist, name, date="1996-10-15T07:00:00Z", track="Twist", **kw):
+    """A song search result from the album `name` (album uploads search songs)."""
+    return song(artist, track, name, 49.0, date, primaryGenreName="Metal", trackCount=14, **kw)
+
+
+PEACHY = [
+    album("Korn", "Greatest Hits, Vol. 1", "2004-10-05T07:00:00Z", track="Twisted Transistor"),
+    album("Korn", "Life Is Peachy (Deluxe Edition)"),
+    album("Korn", "Life Is Peachy"),
+    album("Korn", "Life Is Peachy", track="Chi"),
+    album("Korn Tribute Band", "Life Is Peachy", "1990-01-01T08:00:00Z"),
+]
+
+
 class FakeFetch:
     def __init__(self, results=None, error=None, art=JPEG):
         self.results = results if results is not None else RICK
@@ -109,6 +123,57 @@ class MatchTests(unittest.TestCase):
         self.assertIn("none of 6 results matched", why)
         self.assertIsNotNone(self.find("Rick Astley - Never Gonna Give You Up", duration=217.5)[0])
 
+    def test_official_music_video_may_differ_from_the_album_take(self) -> None:
+        # Real lengths from iTunes and YouTube: intros, outros and video edits.
+        aha = [
+            # iTunes dates a best-of's track by its first release: 1984, earlier than the album.
+            song("a-ha", "Take On Me", "The Singles 1984-2004 (Remastered)", 224.9, "1984-01-01T08:00:00Z"),
+            song("a-ha", "Take On Me", "Hunting High and Low", 228.5, "1985-06-01T07:00:00Z"),
+        ]
+        found, why = self.find("a-ha - Take On Me (Official Video) [4K]", duration=244.0, results=aha)
+        self.assertEqual((found.album, why), ("Hunting High and Low", ""))
+        toto = [
+            song("Toto", "Africa", "Greatest Hits: 40 Trips Around the Sun", 295.1, "2018-02-09T08:00:00Z"),
+            song("Toto", "Africa", "Toto IV", 295.3, "1982-04-08T08:00:00Z"),
+        ]
+        found, _ = self.find("Toto - Africa (Official HD Video)", duration=271.4, results=toto)
+        self.assertEqual(found.album, "Toto IV")  # still the original album
+        gnr = [song("Guns N' Roses", "Sweet Child O' Mine", "Appetite for Destruction", 356.1)]
+        found, _ = self.find("Guns N' Roses - Sweet Child O' Mine (Official Music Video)", duration=303.0, results=gnr)
+        self.assertEqual(found.album, "Appetite for Destruction")
+
+    def test_wider_window_is_only_for_official_videos(self) -> None:
+        aha = [song("a-ha", "Take On Me", "Hunting High and Low", 228.5)]
+        for title in ("a-ha - Take On Me", "a-ha - Take On Me (Official Audio)",
+                      "a-ha - Take On Me (Official Lyric Video)", "a-ha - Take On Me (Visualizer)"):
+            with self.subTest(title=title):
+                self.assertIsNone(self.find(title, duration=244.0, results=aha)[0])
+
+    def test_wider_window_has_a_limit(self) -> None:
+        aha = [song("a-ha", "Take On Me", "Hunting High and Low", 228.5)]
+        self.assertIsNotNone(self.find("a-ha - Take On Me (Official Video)", duration=228.5 * 1.19, results=aha)[0])
+        self.assertIsNone(self.find("a-ha - Take On Me (Official Video)", duration=228.5 * 1.21, results=aha)[0])
+        self.assertIsNone(self.find("a-ha - Take On Me (Official Video)", duration=228.5 * 0.79, results=aha)[0])
+
+    def test_wider_window_skips_live_albums(self) -> None:
+        live = [
+            song("a-ha", "Take On Me", "MTV Unplugged - Summer Solstice", 253.9),
+            song("Toto", "Africa", "Live in Amsterdam", 330.0),
+        ]
+        self.assertIsNone(self.find("a-ha - Take On Me (Official Video)", duration=244.0, results=live)[0])
+        self.assertIsNone(self.find("Toto - Africa (Official Video)", duration=300.0, results=live)[0])
+        # Within the ordinary 5 s it is the same recording, live album or not.
+        self.assertIsNotNone(self.find("a-ha - Take On Me (Official Video)", duration=252.0, results=live)[0])
+
+    def test_is_music_video(self) -> None:
+        for title in ("X - Y (Official Video)", "X - Y (Official Music Video)", "X - Y [Official HD Video]",
+                      "X - Y (Official 4K Video)", "X - Y | Music Video", "X - Y (Videoclip)",
+                      "X - Y (Video Oficial)", "X - Y (Clip Officiel)"):
+            self.assertTrue(L.is_music_video(title), title)
+        for title in ("X - Y (Official Audio)", "X - Y (Official Lyric Video)", "X - Y (Visualizer)",
+                      "X - Y", "Video Killed the Radio Star"):
+            self.assertFalse(L.is_music_video(title), title)
+
     def test_unknown_length_never_matches(self) -> None:
         self.assertEqual(self.find("Rick Astley - Never Gonna Give You Up", duration=None), (None, "length unknown"))
 
@@ -137,10 +202,44 @@ class MatchTests(unittest.TestCase):
         self.assertIsNotNone(self.find("Rick Astley Never Gonna Give You Up [HD]", "uploader123")[0])
         self.assertIsNotNone(self.find("Never Gonna Give You Up by Rick Astley", "uploader123")[0])
 
-    def test_full_album_uploads_are_not_looked_up(self) -> None:
-        fetch = FakeFetch()
+    def test_full_album_upload_is_looked_up_as_an_album(self) -> None:
+        fetch = FakeFetch(PEACHY)
         found, why = lookup(fetch).find("Korn - Life Is Peachy (Full Album) HQ", "Rock Mountain", 2700)
-        self.assertEqual((found, why, fetch.urls), (None, "full album upload", []))
+        self.assertEqual(why, "")
+        self.assertIn("term=Korn+Life+Is+Peachy&", fetch.urls[0])
+        # The original album: not the compilation, the deluxe edition or the tribute band.
+        self.assertEqual((found.artist, found.track, found.album, found.album_artist), ("Korn",) + ("Life Is Peachy",) * 2 + ("Korn",))
+        self.assertEqual((found.year, found.genre, found.track_no, found.disc_no), ("1996", "Metal", 0, 0))
+        self.assertTrue(found.whole_album)
+        self.assertTrue(found.artwork_url.endswith("/600x600bb.jpg"))
+        # No length is needed for an album.
+        self.assertIsNotNone(lookup(FakeFetch(PEACHY)).find("Korn - Life Is Peachy (Full Album)", "x", None)[0])
+
+    def test_album_names_ignore_edition_notes(self) -> None:
+        cases = [
+            ("Megadeth - Rust in Peace (1990 Full Album) Remastered & Extended",
+             [album("Megadeth", "Rust In Peace (Live)"), album("Megadeth", "Rust In Peace (2004 Remix / Remaster)", "1990-09-24T07:00:00Z")],
+             "Rust In Peace", "Megadeth Rust in Peace"),
+            ("Megadeth - Peace Sells… but Who’s Buying? (Original Mix) [Full Album]",
+             [album("Megadeth", "Peace Sells... But Who's Buying? (25th Anniversary)", "2011-10-18T07:00:00Z"),
+              album("Megadeth", "Peace Sells... But Who's Buying?", "1986-09-19T07:00:00Z")],
+             "Peace Sells... But Who's Buying?", "Megadeth Peace Sells but Who's Buying"),
+            ("Lamb of God - As The Palaces Burn - Full Album (Remastered)",
+             [album("Lamb of God", 'Music from the Film "As the Palaces Burn"', "2004-01-01T08:00:00Z"),
+              album("Lamb of God", "As The Palaces Burn (10th Anniversary Deluxe Edition)", "2003-05-06T07:00:00Z")],
+             "As The Palaces Burn", "Lamb of God As The Palaces Burn"),
+        ]
+        for title, results, name, term in cases:
+            with self.subTest(title=title):
+                self.assertEqual(L.make_album_query(title).term, term)
+                found, why = lookup(FakeFetch(results)).find(title, "x", 2700)
+                self.assertEqual((found.album if found else None, why), (name, ""))
+
+    def test_album_must_be_the_same_artist_and_album(self) -> None:
+        others = [album("Korn Tribute Band", "Life Is Peachy"), album("Korn", "Life Is Peachy Live"),
+                  album("Korn", "Life Is Peachy - Single"), album("Korn", "Life Is Peachy - EP")]
+        found, why = lookup(FakeFetch(others)).find("Korn - Life Is Peachy (Full Album)", "x", 2700)
+        self.assertEqual((found, why), (None, "the album is not among 4 results"))
 
     def test_only_compilation_is_still_used(self) -> None:
         results = [song("Rick Astley", "Never Gonna Give You Up", "Greatest Hits", 213.0)]
@@ -352,6 +451,34 @@ class RetagOnlineTests(unittest.TestCase):
         # Matched files have an album now: later runs leave them alone.
         code, text = self._run(apply=False)
         self.assertIn("0 to retag (0 matched on iTunes), 1 already done, 3 kept", text)
+
+    def test_full_album_file_gets_album_tags_once(self) -> None:
+        import mutagen as mg
+
+        self.fetch = FakeFetch(PEACHY)
+        title = "Korn - Life Is Peachy (Full Album) HQ"
+        path = self._make(f"Rock Mountain/{title}.m4a", "Rock Mountain", title)  # before 0.2.2
+        code, text = self._run(apply=False)
+        self.assertEqual(code, 0, text)
+        self.assertIn("before 0.2.2: channel as artist; matched on iTunes", text)
+        self.assertIn("album:  '' -> 'Life Is Peachy'", text)
+        self.assertIn("year:   1996", text)
+        self.assertNotIn("track:", text)
+
+        code, text = self._run(apply=True)
+        self.assertEqual(code, 0, text)
+        a = mg.File(str(path))
+        self.assertEqual((a["\xa9ART"], a["\xa9nam"], a["\xa9alb"], a["aART"], a["\xa9day"], a["\xa9gen"]),
+                         (["Korn"], ["Life Is Peachy"], ["Life Is Peachy"], ["Korn"], ["1996"], ["Metal"]))
+        self.assertNotIn("trkn", a)
+        self.assertEqual(bytes(a["covr"][0]), JPEG)
+
+        # Its tags read as the match now: later runs leave it alone.
+        before = path.read_bytes()
+        code, text = self._run(apply=True)
+        self.assertIn("already matched on iTunes", text)
+        self.assertIn("0 to retag", text)
+        self.assertEqual(path.read_bytes(), before)
 
     def test_cover_download_failure_leaves_the_file(self) -> None:
         title = "Rick - Never gonna give you up"
