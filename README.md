@@ -65,7 +65,7 @@ On-device `yt-dlp` audio downloader with a native click-wheel UI and LAN Phone D
 - **Audio-Only Downloads on microSD:** Runs `/usr/bin/yt-dlp` + `/usr/bin/ffmpeg` + `/usr/bin/ffprobe` (`-f bestaudio -x --audio-format m4a --embed-metadata --embed-thumbnail --no-playlist`) with duplicate prevention (`/media/sd/y2-dlp/archive.txt`). Refuses to write media outside `/media/sd` so internal eMMC stays safe.
 - **Native Click-Wheel UI (`Y2Reborn`):** Adds an **Add Music** entry to the Home menu with 4 screens:
   1. **Downloads / Queue** — Active track progress bar, percentage, speed, and ETA; Center on failed = Retry, Hold Select = Cancel, **Pause/Resume Queue** row. Play/Pause always controls music, as on every screen.
-  2. **Search for Music** — Click-wheel keyboard → top 10 results (title, duration, channel) → Center to enqueue. A search takes ~20 s on the MT6582; Reborn waits up to 75 s and shows "Search timed out, try again" past that.
+  2. **Search for Music** — On-screen keyboard (turn the wheel to move along the keys, Center to type) → top 10 results (title, duration, channel) → Center to enqueue. A search takes ~20 s on the MT6582; Reborn waits up to 75 s and shows "Search timed out, try again" past that.
   3. **Phone Drop (Wi-Fi)** — Displays the Y2's LAN IP (`http://<ip>:8080`), a scannable QR code, and a **Scan `queue.txt`** action.
   4. **Settings** — Output format (`m4a` / `opus` / `mp3`), microSD output directory, and **Update Downloader** (`yt-dlp -U`).
 - **Zero-Dependency LAN Companion Web UI (port `8080`):** Open `http://<y2-ip>:8080` from any phone or laptop on the same Wi-Fi to paste URLs, search YouTube, or monitor the download queue.
@@ -93,10 +93,10 @@ You need: a Mac with **Innioasis Updater.app** installed in `/Applications`
 cable, and a microSD card in the Y2. On Windows/Linux, use SP Flash Tool instead of steps 3–5
 (see [Windows / Linux](#windows--linux-sp-flash-tool-v52032)).
 
-1. **Download and verify the release** (replace `0.2.6` with the
+1. **Download and verify the release** (replace `0.2.7` with the
    [latest release](https://github.com/fp101fs/y2-dlp/releases)):
    ```bash
-   V=0.2.6
+   V=0.2.7
    mkdir -p ./release && cd ./release
    U=https://github.com/fp101fs/y2-dlp/releases/download/y2-dlp-v$V
    curl -fL -O $U/SHA256SUMS -O $U/y2-dlp-$V-first-install.zip
@@ -213,8 +213,8 @@ version, see [Versioning](#versioning)). Each one carries
 scatter files, `manifest.json`, `metadata/`, inner `SHA256SUMS`) and a `SHA256SUMS` for the zip:
 
 ```bash
-gh release download y2-dlp-v0.2.6 --repo fp101fs/y2-dlp -D ./release
-(cd ./release && shasum -a 256 -c SHA256SUMS && unzip -q y2-dlp-0.2.6-first-install.zip)
+gh release download y2-dlp-v0.2.7 --repo fp101fs/y2-dlp -D ./release
+(cd ./release && shasum -a 256 -c SHA256SUMS && unzip -q y2-dlp-0.2.7-first-install.zip)
 (cd ./release/y2-dlp-first-install && shasum -a 256 -c SHA256SUMS)
 ```
 Then flash `./release/y2-dlp-first-install` as below (`--rootfs-only` to update an installed Y2).

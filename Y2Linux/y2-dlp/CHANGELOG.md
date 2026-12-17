@@ -4,6 +4,16 @@ y2-dlp has its own version (`y2_dlp/__init__.py`, shown by `y2-dlp --version` an
 `version` in `/api/status`), independent of the Y2Linux/Y2Reborn base release it is
 built on (`1.0.0-beta.9.3.70`).
 
+## 0.2.7
+
+- **The click wheel moves the keyboard focus** on every on-screen keyboard
+  (Search for Music, library search, Wi-Fi, station search, playlist names,
+  Last.fm, the player's name): one key per click in reading order, along
+  the row and on to the next row's first key; the last key wraps to the
+  first. Select types the key; the buttons still move as arrows. In the
+  library search the wheel now stays on the keys: Up from the top row or
+  Search goes into the results.
+
 ## 0.2.6
 
 - **Select on a finished download plays it** (Reborn's Downloads screen):
