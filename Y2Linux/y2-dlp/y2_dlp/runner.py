@@ -328,22 +328,31 @@ def build_search_cmd(cfg: Config, query: str, limit: int = 10) -> list[str]:
         "--dump-json",
         "--no-warnings",
     ]
-    cmd.extend(_js_runtime_args(cfg))
+    # No --js-runtimes: a flat search reads only the results page, never the
+    # player JS. Adding it cost a cold daemon an extra `yt-dlp --help` probe
+    # (a second zipapp start, up to 30 s) before its first search.
     return cmd
 
 
-def run_search(cfg: Config, query: str, timeout: float = 60.0) -> list[SearchResult]:
+SEARCH_TIMEOUT_SECONDS = 60.0
+SEARCH_TIMEOUT_MESSAGE = "Search timed out, try again"
+
+
+def run_search(cfg: Config, query: str, timeout: float = SEARCH_TIMEOUT_SECONDS) -> list[SearchResult]:
     cleaned = query.strip()
     if not cleaned:
         return []
     cmd = build_search_cmd(cfg, cleaned, limit=10)
-    proc = subprocess.run(
-        cmd,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        check=False,
-    )
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(SEARCH_TIMEOUT_MESSAGE) from exc
     if proc.returncode != 0 and not proc.stdout.strip():
         err = (proc.stderr or "Search failed").strip().splitlines()
         raise RuntimeError(err[-1] if err else "Search failed")

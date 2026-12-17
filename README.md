@@ -6,8 +6,8 @@ On-device `yt-dlp` audio downloader with a native click-wheel UI and LAN Phone D
 
 - **Audio-Only Downloads on microSD:** Runs `/usr/bin/yt-dlp` + `/usr/bin/ffmpeg` + `/usr/bin/ffprobe` (`-f bestaudio -x --audio-format m4a --embed-metadata --embed-thumbnail --no-playlist`) with duplicate prevention (`/media/sd/y2-dlp/archive.txt`). Refuses to write media outside `/media/sd` so internal eMMC stays safe.
 - **Native Click-Wheel UI (`Y2Reborn`):** Adds a **y2-dlp** entry to the Home menu with 4 screens:
-  1. **Downloads / Queue** — Active track progress bar, percentage, speed, and ETA; Center on failed = Retry, Hold Select = Cancel, Play/Pause = Pause/Resume queue.
-  2. **Search YouTube** — Click-wheel keyboard → top 10 results (title, duration, channel) → Center to enqueue.
+  1. **Downloads / Queue** — Active track progress bar, percentage, speed, and ETA; Center on failed = Retry, Hold Select = Cancel, **Pause/Resume Queue** row. Play/Pause always controls music, as on every screen.
+  2. **Search YouTube** — Click-wheel keyboard → top 10 results (title, duration, channel) → Center to enqueue. A search takes ~20 s on the MT6582; Reborn waits up to 75 s and shows "Search timed out, try again" past that.
   3. **Phone Drop (Wi-Fi)** — Displays the Y2's LAN IP (`http://<ip>:8080`), a scannable QR code, and a **Scan `queue.txt`** action.
   4. **Settings** — Output format (`m4a` / `opus` / `mp3`), microSD output directory, and **Update `yt-dlp`** (`yt-dlp -U`).
 - **Zero-Dependency LAN Companion Web UI (port `8080`):** Open `http://<y2-ip>:8080` from any phone or laptop on the same Wi-Fi to paste URLs, search YouTube, or monitor the download queue.
@@ -135,6 +135,21 @@ image's `/usr/lib/y2-dlp`.
 - microSD mounts at **`/media/sd`**: downloads go to `/media/sd/Music/y2-dlp/<artist>/`,
   state (`archive.txt`, `queue.txt`, `config.json`) to `/media/sd/y2-dlp/`. Downloads are
   refused when no card is mounted.
+- **The card is read-only between writes.** Y2Linux mounts a healthy FAT/exFAT card `ro`
+  ("protected", `read_only` in `/run/y2/media-mount.json`) and remounts it `rw` only while a
+  named holder keeps a write window open (`y2-platform media write --holder <h> --seconds N`,
+  ≤ 600 s, recorded in `/run/y2/sd-write.json`; a 3 s reconcile tick makes it `ro` again).
+  y2-dlp holds its own `y2-dlp` window for each download (180 s, renewed every 60 s) and
+  short ones for `config.json`, `queue.txt` and the key drop. A card with filesystem
+  errors (e.g. after a forced power-off) stays `ro` until **Repair**.
+- **USB hides a missing window:** while USB is attached the platform's `usb` holder keeps
+  the card writable, so SD writes that work during SSH testing can still fail unplugged.
+  Test card writes again over Wi-Fi with USB unplugged (`curl http://<y2-ip>:8080/api/status`).
+- y2-dlp checks that the card is *writable* before yt-dlp starts, so a read-only card fails
+  at once ("microSD is read-only - check/repair the card") instead of after ~2 min of
+  Preparing.
+- Reborn logs to `/data/reborn/logs/reborn-current.jsonl` (playback, power, scanner,
+  Bluetooth events; button presses are not logged); platform events to `/data/logs/system.log`.
 - `--js-runtimes quickjs:/usr/bin/qjs` is passed only when the yt-dlp binary supports it
   (probed once via `--help`). Solving YouTube's challenge in QuickJS takes **~2 min** on the
   MT6582, during which progress stays at 0%; the whole short-track download takes ~2.5–5 min.
@@ -152,8 +167,22 @@ image's `/usr/lib/y2-dlp`.
   `verify-ffmpeg.py`): `ffmetadata`, `image2`, `image_png_pipe`, `image_webp_pipe` demuxers,
   `image2` muxer, `scale` filter. Cover art is embedded with mutagen because the `ipod` (m4a)
   muxer rejects png/jpeg cover streams. Without `scale`, y2-dlp skips `--embed-thumbnail`.
+- Searches are flat (`ytsearch10: --flat-playlist`) and pass no `--js-runtimes`: they never
+  run YouTube's player JS, and the flag's one-time `yt-dlp --help` probe made a cold first
+  search ~30 s slower. Measured: cold first search ~21 s; a 2-min track ~2.5 min end to end.
 - Useful on-device checks: `ffmpeg -hide_banner -filters | grep scale`,
-  `/data/y2-dlp/y2-dlp status`, `curl -s http://127.0.0.1:8080/api/status`.
+  `/data/y2-dlp/y2-dlp --version`, `/data/y2-dlp/y2-dlp status`,
+  `curl -s http://127.0.0.1:8080/api/status`, `y2-platform media status --json`,
+  `cat /run/y2/sd-write.json`.
+
+## Versioning
+
+y2-dlp has its own version in `Y2Linux/y2-dlp/y2_dlp/__init__.py` (`y2-dlp --version`,
+`version` in `/api/status`; the Buildroot package reads it) with history in
+[`Y2Linux/y2-dlp/CHANGELOG.md`](Y2Linux/y2-dlp/CHANGELOG.md). Bump both together. The
+`1.0.0-beta.9.3.70` in `Y2Reborn/Cargo.toml`, `tools/production/release.json` and the kernel
+localversion is the upstream Y2Linux base release; it feeds the OTA update check and release
+tests, so leave it alone.
 
 ## Incremental Image Builds (CI)
 
@@ -177,3 +206,8 @@ python3 -m unittest discover -s Y2Linux/y2-dlp/tests -v
 # Y2Reborn Rust core tests
 cd Y2Reborn && cargo test -p reborn-core && cargo clippy -p reborn-core --all-targets -- -D warnings
 ```
+
+Only `reborn-core` builds on macOS: `reborn-ui`/`reborn-graphics` need Linux DRM/GBM/EGL and
+`y2-platform` is Linux-only. CI's "Rust workspace check" step type-checks everything and runs
+the targeted `reborn-ui` (y2-dlp Play/Pause) and `y2-platform` (SD write holders, CLI
+contract/help) tests.

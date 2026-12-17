@@ -115,9 +115,9 @@ impl Ui {
                 self.power_hold = None;
                 return Effect::None;
             }
-            Action::PlayPause if m.screen == Screen::Y2DlpQueue => {
-                return Effect::Y2Dlp(reborn_core::Y2DlpRequest::TogglePause);
-            }
+            // Play/Pause always plays or pauses music, on y2-dlp's screens too:
+            // taking it over on Downloads for the queue made a press meant to
+            // stop a song pause the downloads instead (queue: its Pause row).
             Action::PlayPause => return Effect::TogglePlayback,
             Action::ShowNowPlaying
                 if !m.screen_off

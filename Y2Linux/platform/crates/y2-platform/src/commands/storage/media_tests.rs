@@ -935,6 +935,21 @@ fn a_healthy_card_is_read_only_between_writes() {
     assert!(write_window(card.root(), "anyone", 60, false).is_err());
 }
 
+/// y2-dlp holds its own window for a download: Reborn ending its window (a playlist save) must
+/// not turn the card read-only under yt-dlp.
+#[test]
+fn y2_dlp_holds_its_own_window() {
+    let card = Card::protected();
+    let answer = card.window("y2-dlp", 180, false);
+    assert_eq!(
+        pair(&answer, "writable", "holders"),
+        json!([true, ["y2-dlp"]])
+    );
+    card.window("reborn", 60, false);
+    assert_eq!(card.window("reborn", 60, true)["writable"], true);
+    assert_eq!(card.window("y2-dlp", 180, true)["writable"], false);
+}
+
 /// The service daemon's USB tick asks for its window without waiting: while a check or a repair
 /// holds the card it gets the answer at once (and asks again next tick), never a 5 s stall.
 #[test]

@@ -13,7 +13,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from .config import Config, DEFAULT_SDCARD_ROOT
+from . import __version__
+from .config import Config
 from .runner import (
     PHASE_DETAILS,
     ProgressUpdate,
@@ -22,6 +23,7 @@ from .runner import (
     run_search,
     run_self_update,
 )
+from .sdcard import READ_ONLY_MESSAGE, WriteWindow, short_write
 
 MAX_HISTORY_ITEMS = 50
 
@@ -58,22 +60,6 @@ def detect_wifi_ip() -> str:
     except (OSError, subprocess.TimeoutExpired):
         pass
     return ""
-
-
-def _sdcard_ready(cfg: Config) -> tuple[bool, str]:
-    if os.environ.get("Y2_DLP_ALLOW_ANY_OUTPUT_DIR") == "1":
-        return True, ""
-    sd_root = Path(os.environ.get("Y2_DLP_SDCARD_ROOT", DEFAULT_SDCARD_ROOT))
-    if not sd_root.is_dir():
-        return False, f"microSD not found at {sd_root}"
-    if os.path.exists("/proc/mounts"):
-        try:
-            mounts = Path("/proc/mounts").read_text(encoding="utf-8", errors="ignore")
-            if f" {sd_root} " not in mounts:
-                return False, f"microSD not mounted at {sd_root}"
-        except OSError:
-            pass
-    return True, ""
 
 
 @dataclass
@@ -139,8 +125,10 @@ class DownloadManager:
         search_fn: Callable[[Config, str], list[Any]] = run_search,
         update_fn: Callable[[Config], tuple[bool, str]] = run_self_update,
         ip_fn: Callable[[], str] = detect_wifi_ip,
+        window_fn: Callable[[], Any] = WriteWindow,
     ) -> None:
         self.cfg = cfg
+        self._window_fn = window_fn
         self._download_fn = download_fn
         self._search_fn = search_fn
         self._update_fn = update_fn
@@ -278,9 +266,16 @@ class DownloadManager:
                 self.cfg.audio_format = self.cfg.validate_format(audio_format)
             if output_dir is not None:
                 self.cfg.output_dir = self.cfg.validate_output_dir(output_dir)
-            self.cfg.save()
             public = self.cfg.to_public_dict()
         self.write_status()
+        # config.json lives on the card: save it inside a short write window.
+        with short_write() as (ok, err):
+            try:
+                if not ok:
+                    raise OSError(err)
+                self.cfg.save()
+            except OSError as exc:
+                raise RuntimeError(f"Setting applied but not saved: {exc}") from exc
         return public
 
     def search(self, query: str) -> list[dict[str, object]]:
@@ -340,13 +335,14 @@ class DownloadManager:
             else:
                 kept.append(line)
         if added > 0:
-            try:
-                tmp = qpath.with_suffix(".txt.tmp")
-                content = ("\n".join(kept) + "\n") if kept else ""
-                tmp.write_text(content, encoding="utf-8")
-                os.replace(tmp, qpath)
-            except OSError:
-                pass
+            with short_write():
+                try:
+                    tmp = qpath.with_suffix(".txt.tmp")
+                    content = ("\n".join(kept) + "\n") if kept else ""
+                    tmp.write_text(content, encoding="utf-8")
+                    os.replace(tmp, qpath)
+                except OSError:
+                    pass
         return added
 
     def snapshot(self) -> dict[str, Any]:
@@ -360,6 +356,7 @@ class DownloadManager:
             )
             queued_count = sum(1 for it in self._items if it.state == "queued")
             return {
+                "version": __version__,
                 "paused": self._paused,
                 "wifi_ip": wifi_ip,
                 "web_url": web_url,
@@ -423,7 +420,10 @@ class DownloadManager:
             self._process_item(next_item)
 
     def _process_item(self, item: QueueItem) -> None:
-        ok_sd, sd_err = _sdcard_ready(self.cfg)
+        # Unlock the card (and prove it is writable) before yt-dlp spends
+        # ~2 min solving YouTube's challenge, not after.
+        window = self._window_fn()
+        ok_sd, sd_err = window.open()
         if not ok_sd:
             with self._lock:
                 item.state = "error"
@@ -463,6 +463,10 @@ class DownloadManager:
             rc, last_err = self._download_fn(self.cfg, item.url, on_progress, on_spawn)
         except Exception as exc:  # noqa: BLE001
             rc, last_err = 1, str(exc)
+        finally:
+            window.close()
+        if rc != 0 and "Read-only file system" in (last_err or ""):
+            last_err = READ_ONLY_MESSAGE
 
         with self._lock:
             cancelled = item.id in self._cancelled_ids

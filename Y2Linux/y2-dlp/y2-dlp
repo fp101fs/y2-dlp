@@ -15,6 +15,7 @@ _paths = [c for c in (HERE, "/usr/lib/y2-dlp", "/data/y2-dlp")
           if os.path.isdir(os.path.join(c, "y2_dlp"))]
 sys.path[0:0] = list(dict.fromkeys(_paths))
 
+from y2_dlp import __version__
 from y2_dlp.config import Config
 from y2_dlp.ipc import send_ipc_request
 
@@ -23,6 +24,7 @@ def main(argv: list[str] | None = None) -> int:
     cfg = Config.load()
     parser = argparse.ArgumentParser(prog="y2-dlp", description="Control y2-dlp-daemon")
     parser.add_argument("--socket", default=cfg.socket_path, help="Unix socket path")
+    parser.add_argument("--version", action="version", version=f"y2-dlp {__version__}")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("status", help="Show daemon status JSON")

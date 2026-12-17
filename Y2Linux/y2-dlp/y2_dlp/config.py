@@ -55,6 +55,13 @@ class Config:
         sd_root = os.path.normpath(os.environ.get("Y2_DLP_SDCARD_ROOT", DEFAULT_SDCARD_ROOT))
         if not os.path.ismount(sd_root):
             raise ValueError(f"No microSD card mounted at {sd_root}")
+        # Mounted is not enough: a protected or damaged card is mounted ro.
+        try:
+            read_only = bool(os.statvfs(sd_root).f_flag & os.ST_RDONLY)
+        except OSError:
+            read_only = True
+        if read_only or not os.access(sd_root, os.W_OK):
+            raise ValueError("microSD is read-only - check/repair the card")
 
     def validate_format(self, audio_format: str) -> str:
         fmt = audio_format.strip().lower()

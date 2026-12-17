@@ -2856,6 +2856,31 @@ fn screen_off_ignores_navigation_but_keeps_transport_and_volume() {
     );
 }
 
+/// A song that starts during a download is stopped by Play/Pause on y2-dlp's
+/// screens too: the Downloads screen used to take the button over for the
+/// queue, so a press meant to stop the music paused the downloads instead.
+#[test]
+fn play_pause_plays_music_on_every_y2_dlp_screen() {
+    let mut ui = radios();
+    for screen in [
+        Screen::Y2Dlp,
+        Screen::Y2DlpQueue,
+        Screen::Y2DlpSearch,
+        Screen::Y2DlpDrop,
+        Screen::Y2DlpSettings,
+    ] {
+        for screen_off in [false, true] {
+            let mut m = app(screen);
+            m.screen_off = screen_off;
+            assert_eq!(
+                ui.model_action(&mut m, Action::PlayPause),
+                Effect::TogglePlayback,
+                "{screen:?} screen_off={screen_off}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_network_the_player_cannot_join_says_why() {
     // Y2Linux #91: a gym's WPA3 network only said "Unsupported security".

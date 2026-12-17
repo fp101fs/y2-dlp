@@ -741,7 +741,8 @@
      "reborn",
      "report",
      "radiofw",
-     "usb"
+     "usb",
+     "y2-dlp"
     ],
     "default": "reborn",
     "required": false,

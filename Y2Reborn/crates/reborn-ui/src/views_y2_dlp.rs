@@ -180,7 +180,7 @@ fn phone_drop(c: &mut Canvas, ui: &Ui, m: &AppModel, page: &pages::Page, interac
             24.,
             104.,
             WIDTH - 48.,
-            "Connect Wi-Fi for Phone Drop, or add URLs to /mnt/sdcard/y2-dlp/queue.txt.",
+            "Connect Wi-Fi for Phone Drop, or add URLs to /media/sd/y2-dlp/queue.txt.",
             Face::R13,
             color::MUTED,
         );

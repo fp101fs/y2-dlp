@@ -64,7 +64,13 @@ jobs:
       - name: Run Y2Reborn & y2-platform Rust workspace check
         run: |
           (cd Y2Reborn && cargo check --workspace --locked --offline && cargo test -p reborn-core --locked --offline)
+          # y2-dlp screens: Play/Pause stays the music's button (reborn-ui needs Linux DRM to build).
+          (cd Y2Reborn && cargo test -p reborn-ui --locked --offline -- play_pause_plays_music_on_every_y2_dlp_screen)
           (cd Y2Linux/platform && cargo check --workspace --locked --offline)
+          # The SD write-window holders (y2-dlp) and the CLI contract/help they change.
+          (cd Y2Linux/platform && cargo test -p y2-platform --locked --offline -- \
+            help_texts contract_json_holds_this_table y2_dlp_holds_its_own_window \
+            a_healthy_card_is_read_only_between_writes)
 
       - name: Download official Y2Linux base first-install package (kernel/recovery/scatter)
         working-directory: Y2Linux

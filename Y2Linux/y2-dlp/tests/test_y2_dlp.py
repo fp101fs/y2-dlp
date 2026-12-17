@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -23,6 +26,7 @@ from y2_dlp.runner import (
     build_search_cmd,
     parse_progress_line,
     parse_search_json_lines,
+    run_search,
 )
 from y2_dlp.web_ui import WebServer
 
@@ -175,14 +179,33 @@ class RunnerParserTests(unittest.TestCase):
     def test_js_runtimes_omitted_for_old_yt_dlp(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg = self._fake_yt_dlp(Path(tmp), "  --no-js  Disable js")
-            self.assertNotIn("--js-runtimes", build_search_cmd(cfg, "lofi"))
+            self.assertNotIn("--js-runtimes", build_download_cmd(cfg, "https://x"))
 
     def test_js_runtimes_passed_for_new_yt_dlp(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg = self._fake_yt_dlp(Path(tmp), "  --js-runtimes RUNTIME[:PATH]")
-            cmd = build_search_cmd(cfg, "lofi")
+            cmd = build_download_cmd(cfg, "https://x")
             idx = cmd.index("--js-runtimes")
             self.assertEqual(cmd[idx + 1], f"quickjs:{cfg.quickjs_bin}")
+
+    def test_search_never_probes_js_runtimes(self) -> None:
+        # A flat search needs no JS; the `--help` probe made a cold first
+        # search exceed Reborn's IPC timeout on the Y2.
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = self._fake_yt_dlp(Path(tmp), "  --js-runtimes RUNTIME[:PATH]")
+            with mock.patch("y2_dlp.runner.subprocess.run") as run:
+                cmd = build_search_cmd(cfg, "lofi")
+            run.assert_not_called()
+            self.assertNotIn("--js-runtimes", cmd)
+
+    def test_search_timeout_is_friendly(self) -> None:
+        cfg = Config(yt_dlp_bin="/bin/false")
+        with mock.patch(
+            "y2_dlp.runner.subprocess.run",
+            side_effect=subprocess.TimeoutExpired(["yt-dlp"], 60.0),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "^Search timed out, try again$"):
+                run_search(cfg, "lofi")
 
 
 class ThumbnailDetectionTests(unittest.TestCase):
@@ -406,3 +429,136 @@ class PhaseTrackingTests(unittest.TestCase):
             time.sleep(0.05)
         item = mgr.snapshot()["items"][0]
         self.assertEqual((item["state"], item["phase"], item["phase_elapsed"]), ("done", "", 0))
+
+
+class SdCardWriteWindowTests(unittest.TestCase):
+    """The card is read-only between writes (Y2Linux protected mount)."""
+
+    def setUp(self) -> None:
+        from y2_dlp import sdcard
+
+        self.sdcard = sdcard
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.sd = root / "sd"
+        self.sd.mkdir()
+        self.platform = root / "y2-platform"
+        self.platform.write_text("#!/bin/sh\n")
+        self.platform.chmod(0o755)
+        os.environ.pop("Y2_DLP_ALLOW_ANY_OUTPUT_DIR", None)
+        os.environ["Y2_DLP_SDCARD_ROOT"] = str(self.sd)
+        self.addCleanup(os.environ.pop, "Y2_DLP_SDCARD_ROOT", None)
+        self.calls: list[list[str]] = []
+        self.writable = False
+        patches = [
+            mock.patch.object(sdcard, "is_mounted", lambda *a, **k: True),
+            mock.patch.object(sdcard, "is_writable", lambda *a, **k: self.writable),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _runner(self, answer: dict, code: int = 0, opens: bool = True):
+        def run(argv):
+            self.calls.append(argv)
+            if opens and "--release" not in argv:
+                self.writable = True
+            if "--release" in argv:
+                self.writable = False
+            return subprocess.CompletedProcess(argv, code, json.dumps(answer), "")
+
+        return run
+
+    def _window(self, run, **kw):
+        return self.sdcard.WriteWindow(runner=run, platform_bin=str(self.platform), **kw)
+
+    def test_opens_and_releases_y2_dlp_window(self) -> None:
+        w = self._window(self._runner({"state": "Ready", "writable": True}), renew_every=None)
+        self.assertEqual(w.open(), (True, ""))
+        self.assertEqual(
+            self.calls[0][:6],
+            [str(self.platform), "media", "write", "--holder", "y2-dlp", "--seconds"],
+        )
+        w.close()
+        self.assertIn("--release", self.calls[-1])
+        self.assertFalse(self.writable)
+
+    def test_damaged_card_gets_a_clear_error(self) -> None:
+        answer = {"state": "Degraded", "writable": False, "failure": "card_has_errors"}
+        w = self._window(self._runner(answer, code=1, opens=False))
+        ok, err = w.open()
+        self.assertFalse(ok)
+        self.assertIn("filesystem errors", err)
+        self.assertIn("repair", err)
+
+    def test_still_read_only_after_window_is_refused(self) -> None:
+        w = self._window(self._runner({"state": "Ready", "writable": True}, opens=False), renew_every=None)
+        self.assertEqual(w.open(), (False, self.sdcard.READ_ONLY_MESSAGE))
+        self.assertIn("--release", self.calls[-1])
+
+    def test_old_image_without_holder_still_works_while_writable(self) -> None:
+        # e.g. USB attached: the platform's `usb` window keeps the card rw.
+        self.writable = True
+
+        def run(argv):
+            return subprocess.CompletedProcess(argv, 2, "", "error: argument --holder: invalid choice: 'y2-dlp'")
+
+        self.assertEqual(self._window(run).open(), (True, ""))
+
+    def test_old_image_without_holder_on_read_only_card(self) -> None:
+        def run(argv):
+            return subprocess.CompletedProcess(argv, 2, "", "error: argument --holder: invalid choice: 'y2-dlp'")
+
+        ok, err = self._window(run).open()
+        self.assertFalse(ok)
+        self.assertIn("update the image", err)
+
+    def test_window_is_renewed_while_downloading(self) -> None:
+        w = self._window(self._runner({"state": "Ready", "writable": True}), renew_every=0.05)
+        self.assertTrue(w.open()[0])
+        time.sleep(0.3)
+        w.close()
+        opens = [c for c in self.calls if "--release" not in c]
+        self.assertGreaterEqual(len(opens), 3)
+        self.assertIn("--release", self.calls[-1])
+
+    def test_read_only_card_fails_before_preparing(self) -> None:
+        started = threading.Event()
+
+        def fake_download(*_a):
+            started.set()
+            return 0, ""
+
+        answer = {"state": "Degraded", "writable": False, "failure": "card_has_errors"}
+        run = self._runner(answer, code=1, opens=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Config(
+                output_dir=str(self.sd / "Music"),
+                status_path=str(Path(tmp) / "status.json"),
+                socket_path=str(Path(tmp) / "control.sock"),
+                queue_file=str(Path(tmp) / "queue.txt"),
+                queue_poll_seconds=0.2,
+            )
+            mgr = DownloadManager(
+                cfg, download_fn=fake_download, ip_fn=lambda: "", window_fn=lambda: self._window(run)
+            )
+            mgr.start()
+            self.addCleanup(mgr.stop)
+            mgr.enqueue("https://www.youtube.com/watch?v=abc")
+            deadline = time.time() + 3.0
+            while time.time() < deadline and mgr.snapshot()["items"][0]["state"] != "error":
+                time.sleep(0.05)
+        item = mgr.snapshot()["items"][0]
+        self.assertEqual(item["state"], "error")
+        self.assertIn("read-only", item["error"])
+        self.assertFalse(started.is_set())
+
+    def test_require_sd_mounted_rejects_read_only_mount(self) -> None:
+        cfg = Config(output_dir=str(self.sd / "Music"))
+        ro = os.statvfs_result((4096,) * 8 + (os.ST_RDONLY, 255))
+        with mock.patch("y2_dlp.config.os.path.ismount", return_value=True), mock.patch(
+            "y2_dlp.config.os.statvfs", return_value=ro
+        ):
+            with self.assertRaisesRegex(ValueError, "microSD is read-only"):
+                cfg.require_sd_mounted()

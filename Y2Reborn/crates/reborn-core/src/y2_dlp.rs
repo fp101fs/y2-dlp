@@ -4,8 +4,16 @@ use serde::{Deserialize, Serialize};
 pub const DEFAULT_SOCKET_PATH: &str = "/run/y2-dlp/control.sock";
 pub const DEFAULT_STATUS_PATH: &str = "/run/y2-dlp/status.json";
 
+/// How long Reborn waits for a search reply. The daemon gives `yt-dlp ytsearch`
+/// 60 s (a warm search takes ~20 s on the MT6582, a cold one after boot longer)
+/// and answers with "Search timed out, try again" itself; this must outlast it.
+pub const SEARCH_TIMEOUT_SECS: u64 = 75;
+// Reborn must wait longer than the daemon's own 60 s search timeout.
+const _: () = assert!(SEARCH_TIMEOUT_SECS > 60);
+pub const SEARCH_TIMEOUT_MESSAGE: &str = "Search timed out, try again";
+
 pub const AUDIO_FORMATS: [&str; 3] = ["m4a", "opus", "mp3"];
-pub const OUTPUT_DIRS: [&str; 2] = ["/mnt/sdcard/Music/y2-dlp", "/mnt/sdcard/Music"];
+pub const OUTPUT_DIRS: [&str; 2] = ["/media/sd/Music/y2-dlp", "/media/sd/Music"];
 
 /// Requests the UI sends to the `y2-dlp` background worker.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -249,9 +257,45 @@ pub fn item_hint(item: &Y2DlpItem) -> Option<String> {
     Some(parts.join(" · "))
 }
 
+/// A failed IPC read in the owner's words. A socket read timeout surfaces as
+/// `WouldBlock` (EAGAIN, "Resource temporarily unavailable") on Linux or
+/// `TimedOut`; neither raw OS text belongs on screen.
+pub fn ipc_read_error(kind: std::io::ErrorKind, searching: bool) -> String {
+    use std::io::ErrorKind::{TimedOut, WouldBlock};
+    match (kind, searching) {
+        (WouldBlock | TimedOut, true) => SEARCH_TIMEOUT_MESSAGE.into(),
+        (WouldBlock | TimedOut, false) => "y2-dlp is busy, try again".into(),
+        _ => "Lost connection to y2-dlp, try again".into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ipc_timeouts_read_as_friendly_text() {
+        use std::io::ErrorKind;
+        // EAGAIN from a timed-out read on the Y2 (Linux: os error 11).
+        #[cfg(target_os = "linux")]
+        assert_eq!(
+            ipc_read_error(std::io::Error::from_raw_os_error(11).kind(), true),
+            "Search timed out, try again"
+        );
+        assert_eq!(
+            ipc_read_error(ErrorKind::WouldBlock, true),
+            SEARCH_TIMEOUT_MESSAGE
+        );
+        assert_eq!(
+            ipc_read_error(ErrorKind::TimedOut, true),
+            SEARCH_TIMEOUT_MESSAGE
+        );
+        assert_eq!(
+            ipc_read_error(ErrorKind::WouldBlock, false),
+            "y2-dlp is busy, try again"
+        );
+        assert!(!ipc_read_error(ErrorKind::ConnectionReset, true).contains("os error"));
+    }
 
     #[test]
     fn cycles_formats_and_output_dirs_safely() {
@@ -275,7 +319,7 @@ mod tests {
                 "yt_dlp_version": "2025.03.31",
                 "config": {
                     "audio_format": "opus",
-                    "output_dir": "/mnt/sdcard/Music/y2-dlp",
+                    "output_dir": "/media/sd/Music/y2-dlp",
                     "listen_port": 8080
                 },
                 "queued_count": 1,

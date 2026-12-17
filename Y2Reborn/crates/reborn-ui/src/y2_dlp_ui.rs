@@ -109,8 +109,11 @@ pub(crate) fn queue_page(ui: &Ui) -> Page {
         rows.push(Item::new("Clear Completed & Failed", "y2dlp_clear"));
     }
     let mut page = Page::rows(rows);
-    page.status =
-        Some("Select failed to retry · Hold Select to cancel · Play/Pause to pause.".into());
+    page.status = Some(if ui.y2_dlp.status.paused {
+        "Queue paused · Select Resume Queue to continue.".into()
+    } else {
+        "Select failed to retry · Hold Select to cancel.".into()
+    });
     page
 }
 
@@ -152,7 +155,7 @@ pub(crate) fn drop_page(ui: &Ui) -> Page {
         return page;
     }
     let mut page = Page::rows(vec![Item::new("Scan queue.txt", "y2dlp_scan_queue")
-        .with_secondary("/mnt/sdcard/y2-dlp/queue.txt")]);
+        .with_secondary("/media/sd/y2-dlp/queue.txt")]);
     page.status = Some("Open the URL on your phone to paste links or search.".into());
     page
 }
@@ -178,7 +181,7 @@ pub(crate) fn settings_page(ui: &Ui) -> Page {
         Item::new("Update yt-dlp", "y2dlp_update").with_secondary(update_note),
     ];
     let mut page = Page::rows(rows);
-    page.status = Some("Downloads always save to microSD (/mnt/sdcard).".into());
+    page.status = Some("Downloads always save to microSD (/media/sd).".into());
     page
 }
 

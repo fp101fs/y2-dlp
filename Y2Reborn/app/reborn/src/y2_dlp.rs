@@ -1,8 +1,8 @@
 //! Background Unix-socket IPC client connecting Y2Reborn to `y2-dlp-daemon`.
 use crate::Runtime;
 use reborn_core::y2_dlp::{
-    Y2DlpIpcResponse, Y2DlpRequest, Y2DlpSearchResult, Y2DlpStatus, DEFAULT_SOCKET_PATH,
-    DEFAULT_STATUS_PATH,
+    ipc_read_error, Y2DlpIpcResponse, Y2DlpRequest, Y2DlpSearchResult, Y2DlpStatus,
+    DEFAULT_SOCKET_PATH, DEFAULT_STATUS_PATH, SEARCH_TIMEOUT_SECS,
 };
 use reborn_core::Screen;
 use serde_json::json;
@@ -19,7 +19,7 @@ const POLL_INTERVAL: Duration = Duration::from_millis(1500);
 /// Step of the "Preparing." -> ".." -> "..." animation.
 const ANIM_INTERVAL: Duration = Duration::from_millis(500);
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(2);
-const SEARCH_TIMEOUT: Duration = Duration::from_secs(25);
+const SEARCH_TIMEOUT: Duration = Duration::from_secs(SEARCH_TIMEOUT_SECS);
 
 pub(crate) enum Y2DlpReply {
     Status(Result<Y2DlpStatus, String>),
@@ -76,15 +76,23 @@ impl Runner {
                     let _ = self.tx.send(Y2DlpReply::Status(res));
                 }
                 Y2DlpRequest::Search(query) => {
-                    let res = ipc_call(json!({"cmd": "search", "query": query}), SEARCH_TIMEOUT)
-                        .and_then(|r| {
-                            if r.ok {
-                                Ok(r.results)
-                            } else {
-                                Err(non_empty(r.error, "Search failed"))
-                            }
+                    // A search can take over a minute on the MT6582: run it on
+                    // its own thread so queue status keeps refreshing meanwhile.
+                    let tx = self.tx.clone();
+                    let _ = thread::Builder::new()
+                        .name("y2-dlp-search".into())
+                        .spawn(move || {
+                            let res =
+                                ipc_call(json!({"cmd": "search", "query": query}), SEARCH_TIMEOUT)
+                                    .and_then(|r| {
+                                        if r.ok {
+                                            Ok(r.results)
+                                        } else {
+                                            Err(non_empty(r.error, "Search failed"))
+                                        }
+                                    });
+                            let _ = tx.send(Y2DlpReply::Search(res));
                         });
-                    let _ = self.tx.send(Y2DlpReply::Search(res));
                 }
                 other => {
                     let (payload, notice_label) = match other {
@@ -176,7 +184,7 @@ fn ipc_call(payload: serde_json::Value, timeout: Duration) -> Result<Y2DlpIpcRes
     let mut buf = String::new();
     reader
         .read_line(&mut buf)
-        .map_err(|e| format!("IPC read failed: {e}"))?;
+        .map_err(|e| ipc_read_error(e.kind(), timeout >= SEARCH_TIMEOUT))?;
     serde_json::from_str::<Y2DlpIpcResponse>(buf.trim())
         .map_err(|e| format!("Invalid IPC reply: {e}"))
 }

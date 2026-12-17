@@ -11,6 +11,8 @@ from __future__ import annotations
 import os
 import re
 
+from .sdcard import short_write
+
 KEYDROP_PATH = "/media/sd/y2-dlp/authorized_keys"
 AUTHORIZED_KEYS = "/data/ssh/authorized_keys.d/authorized_keys"
 KEY_RE = re.compile(r"^(ssh-(ed25519|rsa)|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com) [A-Za-z0-9+/=]+( .*)?$")
@@ -40,7 +42,12 @@ def import_keydrop(
             with os.fdopen(fd, "a", encoding="utf-8") as f:
                 f.write("".join(k + "\n" for k in new))
         os.chmod(dest, 0o600)
-        os.remove(drop)
+        # The card is read-only between writes: unlock it to remove the drop.
+        if sd_root is None:
+            os.remove(drop)
+        else:
+            with short_write():
+                os.remove(drop)
     except OSError:
         return 0
     if new:

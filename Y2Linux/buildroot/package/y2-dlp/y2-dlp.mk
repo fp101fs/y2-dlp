@@ -6,6 +6,9 @@
 
 Y2_DLP_SITE = $(BR2_EXTERNAL_Y2LINUX_PATH)/../y2-dlp
 Y2_DLP_SITE_METHOD = local
+# y2-dlp's own version (y2_dlp/__init__.py, see CHANGELOG.md), independent of
+# the Y2Linux base release it is built on.
+Y2_DLP_VERSION := $(shell sed -n 's/^__version__ = "\(.*\)"/\1/p' $(Y2_DLP_SITE)/y2_dlp/__init__.py)
 Y2_DLP_LICENSE = MIT
 Y2_DLP_DEPENDENCIES = python3 yt-dlp
 

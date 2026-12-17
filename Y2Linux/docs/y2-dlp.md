@@ -20,7 +20,7 @@
    - Zero-dependency LAN companion web UI on port `8080` (`http://<y2-ip>:8080`).
 3. **Y2Reborn Click-Wheel UI (`../Y2Reborn/`)**
    - Main menu entry **y2-dlp** with 4 screens:
-     1. **Downloads / Queue** (live progress bar + speed/ETA, Center on failed = Retry, Hold Select = Cancel, Play/Pause = Pause/Resume)
+     1. **Downloads / Queue** (live progress bar + speed/ETA, Center on failed = Retry, Hold Select = Cancel, Pause/Resume Queue row; Play/Pause always controls music)
      2. **Search YouTube** (click-wheel keyboard → top 10 results with title/duration/channel → Center to enqueue)
      3. **Phone Drop (Wi-Fi)** (current Wi-Fi IP + `http://<ip>:8080` + QR code + "Scan `queue.txt`" button)
      4. **Settings** (format `m4a` / `opus` / `mp3`, output directory, and **Update `yt-dlp`**)
