@@ -176,8 +176,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Only this branch's own older caches: a test build on a branch must
+          # not delete main's, which branches can read but main can't replace
+          # from theirs.
           for prefix in y2-dlp-brout- y2-dlp-br-; do
-            gh cache list -R "$GITHUB_REPOSITORY" --key "$prefix" --sort created_at --order desc --limit 100 --json id -q '.[1:][].id' \
+            gh cache list -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key "$prefix" --sort created_at --order desc --limit 100 --json id -q '.[1:][].id' \
               | xargs -r -n1 gh cache delete -R "$GITHUB_REPOSITORY" || true
           done
           gh cache list -R "$GITHUB_REPOSITORY"
