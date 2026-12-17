@@ -43,6 +43,23 @@ On-device `yt-dlp` audio downloader with a native click-wheel UI and LAN Phone D
     └── app/reborn/src/y2_dlp.rs                # Non-blocking Unix socket IPC worker
 ```
 
+## Releases (Prebuilt Images)
+
+Tested images are published as GitHub releases tagged `y2-dlp-v<version>` (y2-dlp's own
+version, see [Versioning](#versioning)). Each one carries
+`y2-dlp-<version>-first-install.zip` (the whole `y2-dlp-first-install` package: images,
+scatter files, `manifest.json`, `metadata/`, inner `SHA256SUMS`) and a `SHA256SUMS` for the zip:
+
+```bash
+gh release download y2-dlp-v0.2.1 --repo fp101fs/y2-dlp -D ./release
+(cd ./release && shasum -a 256 -c SHA256SUMS && unzip -q y2-dlp-0.2.1-first-install.zip)
+(cd ./release/y2-dlp-first-install && shasum -a 256 -c SHA256SUMS)
+```
+Then flash `./release/y2-dlp-first-install` as below (`--rootfs-only` to update an installed Y2).
+To publish one: download the CI artifact of the tagged commit, verify it, flash and test it
+on the Y2 (incl. a download over Wi-Fi with USB unplugged), zip it, then
+`gh release create y2-dlp-v<version> <zip> SHA256SUMS --target <commit>`.
+
 ## Building the Flashable Image
 
 ### Option A: GitHub Actions (Recommended, x86_64 Linux)
@@ -87,6 +104,11 @@ PYTHONPATH="/Applications/Innioasis Updater.app/Contents/Resources/app/vendor/mt
    the flasher catches the preloader (`0e8d:2000`), verifies the `ANDROID!` headers, writes.
 3. After `FLASH COMPLETE!` the Y2 waits in preloader: **unplug, press Power**, and plug it
    back in once Reborn is up.
+
+A few `Preloader - Status: Handshake failed, retrying...` lines while the Y2 is plugged in
+are normal; the flasher connects on a later try (rootfs-only write: ~1.5 min). The trailing
+`DeviceClass - [Errno 2] Entity not found` after `FLASH COMPLETE!` is the USB link dropping
+on reboot. After replugging, USB SSH (`10.42.0.1`) can take ~15 s to answer.
 
 Never pipe the flasher through `grep`/`head`: if the pipe closes, the flasher dies mid-session
 and leaves the Y2 in download-agent mode (recover: unplug, hold Power, re-run the flasher).
@@ -169,7 +191,11 @@ image's `/usr/lib/y2-dlp`.
   muxer rejects png/jpeg cover streams. Without `scale`, y2-dlp skips `--embed-thumbnail`.
 - Searches are flat (`ytsearch10: --flat-playlist`) and pass no `--js-runtimes`: they never
   run YouTube's player JS, and the flag's one-time `yt-dlp --help` probe made a cold first
-  search ~30 s slower. Measured: cold first search ~21 s; a 2-min track ~2.5 min end to end.
+  search ~30 s slower. Measured (0.2.1): cold first search ~21 s; a short track ~2.5 min
+  end to end over USB, ~3.7 min over Wi-Fi with USB unplugged.
+- While yt-dlp solves the challenge, the LAN web UI (`/api/status`) can stop answering for
+  a minute or more (seen once, ~80 s, over Wi-Fi); it recovers on its own and the download
+  is unaffected. Not yet investigated (CPU saturation or Wi-Fi power saving).
 - Useful on-device checks: `ffmpeg -hide_banner -filters | grep scale`,
   `/data/y2-dlp/y2-dlp --version`, `/data/y2-dlp/y2-dlp status`,
   `curl -s http://127.0.0.1:8080/api/status`, `y2-platform media status --json`,
