@@ -30,10 +30,10 @@ You need: a Mac with **Innioasis Updater.app** installed in `/Applications`
 cable, and a microSD card in the Y2. On Windows/Linux, use SP Flash Tool instead of steps 3–5
 (see [Windows / Linux](#windows--linux-sp-flash-tool-v52032)).
 
-1. **Download and verify the release** (replace `0.2.1` with the
+1. **Download and verify the release** (replace `0.2.2` with the
    [latest release](https://github.com/fp101fs/y2-dlp/releases)):
    ```bash
-   V=0.2.1
+   V=0.2.2
    gh release download y2-dlp-v$V --repo fp101fs/y2-dlp -D ./release
    cd ./release
    shasum -a 256 -c SHA256SUMS                 # expect: y2-dlp-$V-first-install.zip: OK
@@ -124,8 +124,8 @@ version, see [Versioning](#versioning)). Each one carries
 scatter files, `manifest.json`, `metadata/`, inner `SHA256SUMS`) and a `SHA256SUMS` for the zip:
 
 ```bash
-gh release download y2-dlp-v0.2.1 --repo fp101fs/y2-dlp -D ./release
-(cd ./release && shasum -a 256 -c SHA256SUMS && unzip -q y2-dlp-0.2.1-first-install.zip)
+gh release download y2-dlp-v0.2.2 --repo fp101fs/y2-dlp -D ./release
+(cd ./release && shasum -a 256 -c SHA256SUMS && unzip -q y2-dlp-0.2.2-first-install.zip)
 (cd ./release/y2-dlp-first-install && shasum -a 256 -c SHA256SUMS)
 ```
 Then flash `./release/y2-dlp-first-install` as below (`--rootfs-only` to update an installed Y2).
@@ -272,7 +272,10 @@ image's `/usr/lib/y2-dlp`.
   `/run/y2/activity.lock` + `/dev/y2-workload`, renewed every second) for each download,
   search and update, so the player stays awake and online until the queue is done
   (`cat /sys/module/workload/parameters/leases`, `grep FLOCK /proc/locks`). Before 0.2.2
-  the Y2 suspended mid-download: the web UI went silent until a button press. Suspends
+  the Y2 suspended mid-download: the web UI went silent until a button press. Measured on
+  0.2.2 over Wi-Fi with USB unplugged and the screen dark: `/api/status` answered every
+  3-s poll in 13–51 ms through the challenge solve, and a 5-min song finished in ~2.4 min
+  (0.2.1: ~3.7 min, part of it asleep). Suspends
   show as `PM: suspend entry (deep)` in `/data/logs/system.log` (logged at resume).
 - **Tags.** An ordinary YouTube upload is tagged with the video title as both artist and
   track and no album; YouTube Music tracks keep their real artist/track/album. The rules
