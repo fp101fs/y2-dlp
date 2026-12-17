@@ -4,6 +4,25 @@ y2-dlp has its own version (`y2_dlp/__init__.py`, shown by `y2-dlp --version` an
 `version` in `/api/status`), independent of the Y2Linux/Y2Reborn base release it is
 built on (`1.0.0-beta.9.3.70`).
 
+## 0.2.8
+
+- **The companion web page becomes a phone app for the Y2** (port 8080),
+  in three tabs. **Download** as before, plus **Import**: a playlist or
+  album link lists every song (`yt-dlp --flat-playlist`), ticked unless the
+  download archive already has it, and queues the ticked ones one by one.
+  **Library**: the card's music by artist, album and song with covers,
+  search and free space; Play on the Y2, Delete (asked twice), Rescan, and
+  a tag editor (title, artist, album, album artist, year, genre, track
+  number, a new cover) with Find metadata from iTunes. **Now Playing**: a
+  remote with the cover, progress (tap to seek), previous, play/pause,
+  next and volume. Library changes happen in the microSD write window and
+  Reborn rescans.
+- **Reborn** (in this image): Settings › Library › Browsing › Views shows
+  Albums as Cover Flow, Crate, Wall, Tunnel or a list, and Artists as a
+  list or Bubbles; three new Now Playing skins, Mecha-DJ, Neo-Tokyo Jukebox
+  and Walker (a real animated 3D robot); the control socket's status gives
+  the playing song and volume, and `play_path` plays a library file.
+
 ## 0.2.7
 
 - **The click wheel moves the keyboard focus** on every on-screen keyboard

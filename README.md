@@ -68,7 +68,12 @@ On-device `yt-dlp` audio downloader with a native click-wheel UI and LAN Phone D
   2. **Search for Music** — On-screen keyboard (turn the wheel to move along the keys, Center to type) → top 10 results (title, duration, channel) → Center to enqueue. A search takes ~20 s on the MT6582; Reborn waits up to 75 s and shows "Search timed out, try again" past that.
   3. **Phone Drop (Wi-Fi)** — Displays the Y2's LAN IP (`http://<ip>:8080`), a scannable QR code, and a **Scan `queue.txt`** action.
   4. **Settings** — Output format (`m4a` / `opus` / `mp3`), microSD output directory, and **Update Downloader** (`yt-dlp -U`).
-- **Zero-Dependency LAN Companion Web UI (port `8080`):** Open `http://<y2-ip>:8080` from any phone or laptop on the same Wi-Fi to paste URLs, search YouTube, or monitor the download queue.
+- **Zero-Dependency LAN Companion Web App (port `8080`):** Open `http://<y2-ip>:8080` from any phone or laptop on the same Wi-Fi. Three tabs:
+  1. **Download** — paste URLs, search YouTube, watch the queue; **Import** a playlist or album link: every song listed and ticked, the ones already on the card greyed out, "Add N to queue" downloads each on its own.
+  2. **Library** — the card's music by artist → album → song with covers, search and free space; **Play** on the Y2, **Delete** (asked twice), **Rescan**, and a **tag editor** (title, artist, album, album artist, year, genre, track, new cover) with **Find metadata** from iTunes. Changes happen inside the microSD write window and the player rescans.
+  3. **Now Playing** — a remote: cover, progress (tap to seek), previous / play-pause / next and volume, through Reborn's control socket.
+- **Album Views and Bubbles:** Settings › Library › Browsing › Views shows Albums as Cover Flow, **Crate** (record sleeves tipped forward one by one), **Wall** (four across, the focused cover grows) or **Tunnel** (covers flying toward you with the years), or a List; Artists as a list or **Bubbles**.
+- **Now Playing Skins:** Mecha-DJ, Neo-Tokyo Jukebox (a pre-rendered 3D room with a robot arm that changes the record) and **Walker** (a real animated 3D robot, CC-BY-4.0 "Walking robot" by komov, walking its full gait while music plays), plus the engine features they use (sprite sheets in grids, chained sheets, once-per-song animations, tilted covers).
 - **File-Based Queue Fallback:** Drop one URL per line into `/media/sd/y2-dlp/queue.txt` and `y2-dlp-daemon` automatically enqueues them.
 - **Wi-Fi & Bluetooth Intact:** Preserves Y2Linux's native Wi-Fi (`wpa_supplicant`, `y2-connectivity`) and Bluetooth (`bluez5-utils`, `bluez-alsa` strictly on SBC/AAC/LDAC with `--disable-mp3lame`, `dbus`). `S85y2-dlp` starts after connectivity and never touches radios or audio devices.
 
@@ -439,7 +444,7 @@ is discarded. Older cache entries are pruned automatically (10 GB GitHub limit).
 ## Running Tests Locally
 
 ```bash
-# Python daemon, progress parser, search JSON, IPC, queue.txt watcher, LAN Web UI
+# Python daemon, progress parser, search JSON, IPC, queue.txt watcher, LAN web app (library, import, tags, remote)
 python3 -m unittest discover -s Y2Linux/y2-dlp/tests -v
 
 # Y2Reborn Rust core tests
