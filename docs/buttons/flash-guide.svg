@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="60" viewBox="0 0 420 60" role="img" aria-label="Flash y2-dlp: step-by-step guide">
+  <rect x="1" y="1" width="418" height="58" rx="29" fill="#2563D9"/>
+  <circle cx="34" cy="30" r="17" fill="#FFFFFF" fill-opacity=".22"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M34 21v12M28.5 28l5.5 5.5 5.5-5.5M26 37.5h16"/>
+  </g>
+  <text x="64" y="37" fill="#FFFFFF" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="19" font-weight="600" textLength="326" lengthAdjust="spacingAndGlyphs">Flash y2-dlp · step-by-step guide</text>
+</svg>

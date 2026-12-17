@@ -4,7 +4,11 @@
 On-device `yt-dlp` audio downloader with a native click-wheel UI and LAN Phone Drop web companion for the **Innioasis Y2** running **Y2Linux** and **Y2Reborn**.
 
 <p align="center">
-  <a href="https://y2-dlp.vercel.app/"><img src="https://img.shields.io/badge/Flash%20y2--dlp-Step--by--step%20guide%20%E2%86%92-6EA0FF?style=for-the-badge&labelColor=06070A" height="48" alt="Flash y2-dlp: step-by-step guide"></a>
+  <a href="https://y2-dlp.vercel.app/"><img src="docs/buttons/flash-guide.svg" height="60" alt="Flash y2-dlp: step-by-step guide"></a>
+</p>
+<p align="center"><a href="https://y2-dlp.vercel.app/"><b>y2-dlp.vercel.app</b></a></p>
+<p align="center">
+  <a href="#let-an-ai-assistant-guide-you"><img src="docs/buttons/ai-prompt.svg" height="48" alt="Copy a prompt for your AI assistant"></a>
 </p>
 
 <table>
@@ -40,6 +44,7 @@ On-device `yt-dlp` audio downloader with a native click-wheel UI and LAN Phone D
 
 1. [Features](#features)
 2. [Quick Start: Flash y2-dlp onto Your Innioasis Y2](#quick-start-flash-y2-dlp-onto-your-innioasis-y2)
+   - 2.1 [Let an AI Assistant Guide You](#let-an-ai-assistant-guide-you)
 3. [Repository Layout](#repository-layout)
 4. [Releases (Prebuilt Images)](#releases-prebuilt-images)
 5. [Building the Flashable Image](#building-the-flashable-image)
@@ -145,6 +150,30 @@ cable, and a microSD card in the Y2. On Windows/Linux, use SP Flash Tool instead
   is on the **Phone Drop** screen.
 - Downloads: the first ~2 min of each one show **Preparing…** (YouTube's challenge is
   solved on the Y2's slow CPU); that is normal.
+
+### Let an AI Assistant Guide You
+
+Copy this prompt (use the copy icon at the top right of the box) and paste it into ChatGPT,
+Claude, Gemini or another AI assistant. It walks you through flashing one step at a time.
+
+```text
+Help me install y2-dlp on my Innioasis Y2 music player, one step at a time.
+I'm not technical: tell me exactly what to click, type or press, then wait for me
+to say I'm done before giving the next step.
+
+Read these first:
+- Step-by-step guide: https://y2-dlp.vercel.app/
+- Full instructions: https://github.com/fp101fs/y2-dlp#quick-start-flash-y2-dlp-onto-your-innioasis-y2
+
+In short: on a Mac with the Innioasis Updater app in Applications, I open Terminal
+and paste this line, and it tells me when to unplug, switch off and plug in the Y2:
+bash <(curl -fsSL https://raw.githubusercontent.com/fp101fs/y2-dlp/main/Y2Linux/scripts/flash-y2.sh)
+
+Rules: never tell me to unplug the Y2 or close Terminal while it is writing, and
+never suggest piping the flasher's output into grep, head or similar commands.
+
+Start by asking: am I on a Mac, and does my Y2's Home screen already show "Add Music"?
+```
 
 ## Repository Layout
 

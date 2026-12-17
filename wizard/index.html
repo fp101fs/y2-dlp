@@ -19,8 +19,12 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html { background: #000; scroll-behavior: smooth; }
 body { font-family: "Open Sans", system-ui, sans-serif; color: var(--text); -webkit-font-smoothing: antialiased; }
-a { color: var(--accent); text-decoration: none; }
-a:hover { text-decoration: underline; }
+a { color: var(--accent); text-decoration: underline; text-decoration-color: #6ea0ff80;
+  text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+a:hover { text-decoration-color: var(--accent); }
+a b, a strong { color: inherit !important; }
+a[target="_blank"]::after { content: " ↗"; font-size: .85em; }
+.top-link { text-decoration: none; }
 
 /* ------------------------------------------------ First screen (the Y2) */
 #hero { height: 100vh; min-height: 420px; display: grid; place-items: center; user-select: none; }
