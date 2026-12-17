@@ -80,6 +80,18 @@ PYTHONPATH="/Applications/Innioasis Updater.app/Contents/Resources/app/vendor/mt
   Y2Linux/scripts/flash-mtk-macos.py --pkg ./y2-dlp-first-install --rootfs-only
 ```
 
+**Device sequence (macOS):**
+1. Start the flasher **only after** the Y2 is unplugged (if it attaches to a Y2 left in
+   download-agent mode, USB `0e8d:2001`, it hangs on a USB read).
+2. Power the Y2 off (hold Power ~10–15 s), then plug it in **without pressing buttons**:
+   the flasher catches the preloader (`0e8d:2000`), verifies the `ANDROID!` headers, writes.
+3. After `FLASH COMPLETE!` the Y2 waits in preloader: **unplug, press Power**, and plug it
+   back in once Reborn is up.
+
+Never pipe the flasher through `grep`/`head`: if the pipe closes, the flasher dies mid-session
+and leaves the Y2 in download-agent mode (recover: unplug, hold Power, re-run the flasher).
+Redirect to a file instead (`> flash.log 2>&1`).
+
 ### Windows / Linux (SP Flash Tool v5.2032)
 Use **Download Only** mode with `y2-dlp-first-install/MT6582_Android_scatter.txt` (`BOOTIMG`, `RECOVERY`, `ANDROID`/`Y2ROOT.img`, `USRDATA`/`Y2DATA.img`).
 
@@ -90,29 +102,61 @@ Use **Download Only** mode with `y2-dlp-first-install/MT6582_Android_scatter.txt
 
 ## Fast Runtime Updates Over SSH (No Image Rebuild)
 
-For `y2-dlp` Python daemon or LAN Web UI edits (~3 s). SSH listens **only on USB**
-(`10.42.0.1`, Y2 plugged into the Mac) and only once a public key is provisioned.
+For `y2-dlp` Python daemon or LAN Web UI edits (~15 s, no rebuild, no flash). SSH listens
+**only on USB** (`10.42.0.1`) and only once a public key is provisioned.
 
-One-time key setup: copy your public key to the microSD card as
-`y2-dlp/authorized_keys` (e.g. `cp ~/.ssh/id_rsa.pub /Volumes/<SD>/y2-dlp/authorized_keys`).
-On next boot the Y2 imports it into `/data/ssh/authorized_keys.d/` and deletes it from the card.
+**One-time Mac setup.** The Y2 appears as a USB Ethernet adapter named "Y2" but serves no
+DHCP; give the Mac a static address on it:
+```bash
+networksetup -setmanual "Y2" 10.42.0.2 255.255.255.0
+```
 
+**One-time key setup.** Copy your public key to the microSD card (exFAT or FAT32) as
+`y2-dlp/authorized_keys`:
+```bash
+cp ~/.ssh/id_rsa.pub /Volumes/<SD>/y2-dlp/authorized_keys
+```
+The y2-dlp daemon checks every 5 s, appends it to `/data/ssh/authorized_keys.d/authorized_keys`
+and deletes it from the card (works whenever the card mounts, not only at boot).
+
+**Deploy:**
 ```bash
 cd Y2Linux
 ./scripts/install-runtime-ssh.sh root@10.42.0.1
 ```
+This pushes `y2_dlp/` to `/data/y2-dlp`, installs the latest yt-dlp zipapp to
+`/data/y2-dlp/yt-dlp` (writable, so `yt-dlp -U` from the UI works) and the pure-Python
+`mutagen` (cover-art embedding) to `/data/y2-dlp/pylib`, then restarts the daemon and waits
+for its IPC socket. `S85y2-dlp` prefers `/data/y2-dlp/y2-dlp-daemon`, and the wrappers load
+their own `y2_dlp/` first, so pushed code survives reboots and is never shadowed by the
+image's `/usr/lib/y2-dlp`.
 
-This also installs the latest yt-dlp zipapp to `/data/y2-dlp/yt-dlp` (writable, so
-`yt-dlp -U` from the UI works), which the daemon prefers over the image's `/usr/bin/yt-dlp`.
-The init script likewise prefers an SSH-pushed `/data/y2-dlp/y2-dlp-daemon`, so pushes survive reboots.
+### On-device notes
+- microSD mounts at **`/media/sd`**: downloads go to `/media/sd/Music/y2-dlp/<artist>/`,
+  state (`archive.txt`, `queue.txt`, `config.json`) to `/media/sd/y2-dlp/`. Downloads are
+  refused when no card is mounted.
+- `--js-runtimes quickjs:/usr/bin/qjs` is passed only when the yt-dlp binary supports it
+  (probed once via `--help`). Solving YouTube's challenge in QuickJS takes **~2 min** on the
+  MT6582, during which progress stays at 0%; the whole short-track download takes ~2.5–5 min.
+- yt-dlp post-processing needs these ffmpeg components (enabled in the defconfig, checked by
+  `verify-ffmpeg.py`): `ffmetadata`, `image2`, `image_png_pipe`, `image_webp_pipe` demuxers,
+  `image2` muxer, `scale` filter. Cover art is embedded with mutagen because the `ipod` (m4a)
+  muxer rejects png/jpeg cover streams. Without `scale`, y2-dlp skips `--embed-thumbnail`.
+- Useful on-device checks: `ffmpeg -hide_banner -filters | grep scale`,
+  `/data/y2-dlp/y2-dlp status`, `curl -s http://127.0.0.1:8080/api/status`.
 
 ## Incremental Image Builds (CI)
 
 The workflow caches the whole Buildroot output tree (`Y2Linux/out/y2-build/buildroot`,
-keyed on `inputs.lock.json` + `y2_production_defconfig`). A push that changes only local
-packages (y2-dlp, Reborn, a package `.mk` version bump, overlays) rebuilds just those packages.
-Editing the defconfig or lock starts a clean ~30 min build. Older cache entries are pruned
-automatically to stay under GitHub's 10 GB cache limit.
+~1.9 GB, keyed on `inputs.lock.json`). Before building, `tools/production/build.py`:
+- always dircleans the small local packages (incl. `y2-dlp`) so repo edits are picked up;
+- diffs `.config` against the last successful build (`.y2-last-config`) and dircleans only
+  the packages whose `BR2_PACKAGE_*` options changed, plus everything that depends on them.
+  A change outside package symbols (toolchain, system) starts a clean tree.
+
+Typical times: changing one package's options (e.g. ffmpeg components) ≈ 6–7 min build step
+(~15 min run); a cold tree ≈ 19–30 min. A tree restored from a different `inputs.lock.json`
+is discarded. Older cache entries are pruned automatically (10 GB GitHub limit).
 
 ## Running Tests Locally
 
