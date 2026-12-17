@@ -2,52 +2,95 @@
 
 On-device `yt-dlp` audio downloader with a native click-wheel UI and LAN Phone Drop web companion for the **Innioasis Y2** running **Y2Linux** and **Y2Reborn**.
 
-## Highlights
+## Features
 
-- **Audio-Only Downloads on microSD:** Runs `/usr/bin/yt-dlp` + `/usr/bin/ffmpeg` (`-f bestaudio -x --audio-format m4a --embed-metadata --embed-thumbnail --no-playlist`) with duplicate prevention (`/mnt/sdcard/y2-dlp/archive.txt`). Strictly refuses to write media outside `/mnt/sdcard` so the 8 GB internal eMMC stays safe.
-- **Native Click-Wheel UI (`Y2Reborn`):** Adds a **y2-dlp** entry to the Y2Reborn Home menu with 4 screens:
-  1. **Downloads / Queue** — Live progress bar, percentage, speed, and ETA; Center on failed = Retry, Hold Select = Cancel, Play/Pause = Pause/Resume queue.
-  2. **Search YouTube** — Native click-wheel keyboard → top 10 results (title, duration, channel) → Center to enqueue.
+- **Audio-Only Downloads on microSD:** Runs `/usr/bin/yt-dlp` + `/usr/bin/ffmpeg` + `/usr/bin/ffprobe` (`-f bestaudio -x --audio-format m4a --embed-metadata --embed-thumbnail --no-playlist`) with duplicate prevention (`/mnt/sdcard/y2-dlp/archive.txt`). Refuses to write media outside `/mnt/sdcard` so internal eMMC stays safe.
+- **Native Click-Wheel UI (`Y2Reborn`):** Adds a **y2-dlp** entry to the Home menu with 4 screens:
+  1. **Downloads / Queue** — Active track progress bar, percentage, speed, and ETA; Center on failed = Retry, Hold Select = Cancel, Play/Pause = Pause/Resume queue.
+  2. **Search YouTube** — Click-wheel keyboard → top 10 results (title, duration, channel) → Center to enqueue.
   3. **Phone Drop (Wi-Fi)** — Displays the Y2's LAN IP (`http://<ip>:8080`), a scannable QR code, and a **Scan `queue.txt`** action.
-  4. **Settings** — Output format (`m4a` / `opus` / `mp3`), microSD output folder, and **Update `yt-dlp`** (`yt-dlp -U`).
-- **Zero-Dependency LAN Companion Web UI (port `8080`):** Open `http://<y2-ip>:8080` from any phone or laptop on the same Wi-Fi to paste YouTube URLs, search, or monitor the download queue.
+  4. **Settings** — Output format (`m4a` / `opus` / `mp3`), microSD output directory, and **Update `yt-dlp`** (`yt-dlp -U`).
+- **Zero-Dependency LAN Companion Web UI (port `8080`):** Open `http://<y2-ip>:8080` from any phone or laptop on the same Wi-Fi to paste URLs, search YouTube, or monitor the download queue.
 - **File-Based Queue Fallback:** Drop one URL per line into `/mnt/sdcard/y2-dlp/queue.txt` and `y2-dlp-daemon` automatically enqueues them.
-- **Wi-Fi & Bluetooth Intact:** Preserves Y2Linux's full native Wi-Fi (`wpa_supplicant`, `y2-connectivity`) and Bluetooth (`bluez5-utils`, `bluez-alsa`, `dbus`) stack. `S85y2-dlp` starts after connectivity, never grabs audio devices, and handles offline states gracefully.
+- **Wi-Fi & Bluetooth Intact:** Preserves Y2Linux's native Wi-Fi (`wpa_supplicant`, `y2-connectivity`) and Bluetooth (`bluez5-utils`, `bluez-alsa` strictly on SBC/AAC/LDAC with `--disable-mp3lame`, `dbus`). `S85y2-dlp` starts after connectivity and never touches radios or audio devices.
 
 ## Repository Layout
 
 ```text
 .
+├── .github/workflows/build-y2-dlp.yml          # x86_64 Linux CI build -> y2-dlp-first-install artifact
 ├── Y2Linux/
 │   ├── buildroot/
 │   │   ├── Config.in
-│   │   ├── configs/y2_production_defconfig   # Python 3, QuickJS, FFmpeg CLI/encoders, yt-dlp, y2-dlp
+│   │   ├── board/y2/post-build-production.sh   # Allows Python3 when y2-dlp/yt-dlp is enabled
+│   │   ├── configs/y2_production_defconfig     # Python3 (+xml/ssl/zlib/sqlite/unicodedata/bz2/xz/decimal), QuickJS, FFmpeg CLI/encoders, yt-dlp, y2-dlp
 │   │   └── package/
-│   │       ├── yt-dlp/                       # Platform-independent yt-dlp zipapp (/usr/bin/yt-dlp)
-│   │       └── y2-dlp/                       # Daemon, CLI, and /etc/init.d/S85y2-dlp
-│   ├── y2-dlp/                               # Python 3 stdlib daemon, Unix IPC, LAN Web UI, tests
-│   ├── scripts/install-runtime-ssh.sh        # Fast SSH deployment to /data/y2-dlp (no image rebuild)
-│   └── docs/y2-dlp.md                        # Detailed build & smoke-test guide
+│   │       ├── yt-dlp/                         # Platform-independent yt-dlp zipapp (/usr/bin/yt-dlp)
+│   │       └── y2-dlp/                         # Daemon, CLI, and /etc/init.d/S85y2-dlp
+│   ├── y2-dlp/                                 # Python 3 stdlib daemon, Unix IPC, LAN Web UI, unit tests
+│   ├── tools/production/
+│   │   ├── modernize_buildroot.py              # Keeps BlueALSA on SBC/AAC/LDAC (--disable-mp3lame)
+│   │   └── verify-ffmpeg.py                    # Allows y2-dlp FFmpeg CLI + audio encoders/muxers
+│   ├── scripts/
+│   │   ├── build-userspace-ci.py               # CI Buildroot userspace builder (Y2ROOT.img)
+│   │   ├── flash-mtk-macos.py                  # Safe macOS MT6582 flasher (full or --rootfs-only)
+│   │   └── install-runtime-ssh.sh              # Fast SSH runtime deploy to /data/y2-dlp (no rebuild)
+│   └── docs/y2-dlp.md                          # Build & SSH smoke-test guide
 └── Y2Reborn/
-    ├── crates/reborn-core/src/y2_dlp.rs      # Typed IPC contract & helpers
-    ├── crates/reborn-ui/src/y2_dlp_ui.rs     # UI state, pages, click-wheel actions
-    ├── crates/reborn-ui/src/views_y2_dlp.rs  # Native 480×360 views + QR Phone Drop screen
-    └── app/reborn/src/y2_dlp.rs              # Non-blocking Unix socket IPC worker
+    ├── crates/reborn-core/src/y2_dlp.rs        # Typed IPC contract & helpers
+    ├── crates/reborn-ui/src/y2_dlp_ui.rs       # UI state, pages, click-wheel actions
+    ├── crates/reborn-ui/src/views_y2_dlp.rs    # Native 480×360 screens + QR Phone Drop
+    └── app/reborn/src/y2_dlp.rs                # Non-blocking Unix socket IPC worker
 ```
 
-## Building a Full Y2Linux Image (x86_64 Linux)
+## Building the Flashable Image
 
-From `Y2Linux/` on an x86_64 Linux build host:
+### Option A: GitHub Actions (Recommended, x86_64 Linux)
+Pushes to `main` touching `Y2Linux/` or `Y2Reborn/` (or manual `workflow_dispatch`) run `.github/workflows/build-y2-dlp.yml`, producing the ready-to-flash **`y2-dlp-first-install`** artifact (`BOOTIMG.img`, `RECOVERY.img`, `Y2ROOT.img`, `Y2DATA.img`, `MT6582_Android_scatter.txt`, `SHA256SUMS`):
 
 ```bash
-cd Y2Linux
-python3 tools/production/build.py --output out/y2-build
+gh run download --repo fp101fs/y2-dlp -n y2-dlp-first-install -D ./y2-dlp-first-install
+(cd ./y2-dlp-first-install && shasum -a 256 -c SHA256SUMS)
 ```
 
-## Fast Runtime Install Over SSH (No `Y2ROOT.img` Rebuild)
+### Option B: Local x86_64 Linux Build
+```bash
+cd Y2Linux
+python3 tools/production/build.py --output out/y2-build --public
+```
 
-If your Y2 already has Python 3 and FFmpeg on target:
+## Flashing Your Innioasis Y2
 
+### macOS (via bundled `mtkclient` in `Innioasis Updater.app`)
+`flash-mtk-macos.py` verifies live `ANDROID!` magic bytes at MT6582's native `EMMC_USER` offsets (`scatter_physical + 0xB80000`) before writing anything, and never touches Preloader, LK, NVRAM, calibration, or FAT storage.
+
+**First-time install** (replaces stock Android / Rockbox with Y2Linux + `y2-dlp`):
+```bash
+DYLD_LIBRARY_PATH="/Applications/Innioasis Updater.app/Contents/MacOS" \
+PYTHONPATH="/Applications/Innioasis Updater.app/Contents/Resources/app/vendor/mtkclient" \
+"/Applications/Innioasis Updater.app/Contents/Resources/python/bin/python3.11" \
+  Y2Linux/scripts/flash-mtk-macos.py --pkg ./y2-dlp-first-install
+```
+
+**Rootfs-only update** (~1.5 min — updates `Y2ROOT.img` only, preserving Wi-Fi credentials, Bluetooth firmware, and `/data`):
+```bash
+DYLD_LIBRARY_PATH="/Applications/Innioasis Updater.app/Contents/MacOS" \
+PYTHONPATH="/Applications/Innioasis Updater.app/Contents/Resources/app/vendor/mtkclient" \
+"/Applications/Innioasis Updater.app/Contents/Resources/python/bin/python3.11" \
+  Y2Linux/scripts/flash-mtk-macos.py --pkg ./y2-dlp-first-install --rootfs-only
+```
+
+### Windows / Linux (SP Flash Tool v5.2032)
+Use **Download Only** mode with `y2-dlp-first-install/MT6582_Android_scatter.txt` (`BOOTIMG`, `RECOVERY`, `ANDROID`/`Y2ROOT.img`, `USRDATA`/`Y2DATA.img`).
+
+### Activating Wi-Fi & Bluetooth (First Install Only)
+1. Boot Y2Linux once, then hold **Power → Restart** so Internal Storage expands to its full 5.4 GB.
+2. Connect the Y2 over USB (MTP) and copy the stock **Innioasis Y2 v3.2.0 FM `system.img`** into the player's `Firmware/` folder.
+3. Reborn automatically verifies the 5 MediaTek radio files, deletes the copy, and enables Wi-Fi and Bluetooth.
+
+## Fast Runtime Updates Over SSH (No Image Rebuild)
+
+For `y2-dlp` Python daemon or LAN Web UI edits:
 ```bash
 cd Y2Linux
 ./scripts/install-runtime-ssh.sh root@<y2-wifi-ip>
@@ -55,31 +98,10 @@ cd Y2Linux
 
 ## Running Tests Locally
 
-### Python Daemon & LAN UI Tests
 ```bash
+# Python daemon, progress parser, search JSON, IPC, queue.txt watcher, LAN Web UI
 python3 -m unittest discover -s Y2Linux/y2-dlp/tests -v
-```
 
-### Y2Reborn Rust Core Tests
-```bash
-cd Y2Reborn
-cargo test -p reborn-core
-cargo clippy -p reborn-core --all-targets -- -D warnings
-```
-*(Run `cargo test --workspace` on Linux where `libdrm` and Linux `stat.st_mtim` headers are available.)*
-
-## SSH Smoke Tests on Device
-
-```bash
-# Check daemon status & detected Wi-Fi IP
-ssh root@<y2-wifi-ip> '/usr/bin/y2-dlp status || /data/y2-dlp/y2-dlp status'
-
-# Confirm Wi-Fi and Bluetooth daemons are running
-ssh root@<y2-wifi-ip> 'pidof wpa_supplicant bluetoothd bluealsa || true'
-
-# Lightweight YouTube metadata search
-ssh root@<y2-wifi-ip> '/usr/bin/y2-dlp search "lofi hip hop"'
-
-# Test queue.txt ingestion
-ssh root@<y2-wifi-ip> 'echo "https://www.youtube.com/watch?v=jNQXAC9IVRw" >> /mnt/sdcard/y2-dlp/queue.txt && /usr/bin/y2-dlp scan'
+# Y2Reborn Rust core tests
+cd Y2Reborn && cargo test -p reborn-core && cargo clippy -p reborn-core --all-targets -- -D warnings
 ```
