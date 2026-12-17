@@ -2881,6 +2881,43 @@ fn play_pause_plays_music_on_every_y2_dlp_screen() {
     }
 }
 
+/// Select on a finished download plays it now (what was playing goes on
+/// after it); one the library has not read yet asks for a scan.
+#[test]
+fn select_on_a_finished_download_plays_it() {
+    let done = |output_path: &str| -> reborn_core::y2_dlp::Y2DlpItem {
+        serde_json::from_value(serde_json::json!({
+            "id": "d1", "title": "Song", "state": "done", "output_path": output_path,
+        }))
+        .expect("item JSON")
+    };
+    let mut ui = radios();
+    ui.y2_dlp.daemon_online = true;
+    // Row 0 is Pause Queue; the item is row 1.
+    let select = |ui: &mut Ui, m: &mut AppModel| {
+        m.navigation.focus = 1;
+        ui.model_action(m, Action::Select)
+    };
+
+    ui.y2_dlp.status.items = vec![done("/data/music/album1/song4.flac")];
+    let mut m = app(Screen::Y2DlpQueue);
+    assert_eq!(select(&mut ui, &mut m), Effect::PlayNow(4));
+    assert_eq!(m.screen, Screen::NowPlaying);
+
+    // yt-dlp printed the file before a rename to its final extension.
+    ui.y2_dlp.status.items = vec![done("/data/music/album1/song4.webm")];
+    let mut m = app(Screen::Y2DlpQueue);
+    assert_eq!(select(&mut ui, &mut m), Effect::PlayNow(4));
+
+    // Not in the library yet: scan, unless a scan is already running.
+    ui.y2_dlp.status.items = vec![done("/media/sd/Music/y2-dlp/New/Song.m4a")];
+    let mut m = app(Screen::Y2DlpQueue);
+    assert_eq!(select(&mut ui, &mut m), Effect::ScanLibrary);
+    assert_eq!(m.screen, Screen::Y2DlpQueue);
+    m.library.scanning = true;
+    assert_eq!(select(&mut ui, &mut m), Effect::None);
+}
+
 #[test]
 fn a_network_the_player_cannot_join_says_why() {
     // Y2Linux #91: a gym's WPA3 network only said "Unsupported security".

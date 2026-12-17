@@ -18,7 +18,10 @@ fn chapter_reader(headless: bool) -> Option<books::ChapterReader> {
 /// were read.
 pub(crate) fn scan_toast(songs: u64, rescanned: u64, asked: bool) -> Option<String> {
     if rescanned > 0 && songs > 1 {
-        return Some(format!("{} new songs added", rescanned.min(songs)));
+        return Some(match rescanned.min(songs) {
+            1 => "1 new song added".to_owned(),
+            n => format!("{n} new songs added"),
+        });
     }
     if !asked {
         return None;

@@ -1,10 +1,10 @@
 //! Background Unix-socket IPC client connecting Y2Reborn to `y2-dlp-daemon`.
 use crate::Runtime;
 use reborn_core::y2_dlp::{
-    ipc_read_error, Y2DlpIpcResponse, Y2DlpRequest, Y2DlpSearchResult, Y2DlpStatus,
-    DEFAULT_SOCKET_PATH, DEFAULT_STATUS_PATH, SEARCH_TIMEOUT_SECS,
+    has_work, ipc_read_error, DrainWatch, Y2DlpIpcResponse, Y2DlpRequest, Y2DlpSearchResult,
+    Y2DlpStatus, DEFAULT_SOCKET_PATH, DEFAULT_STATUS_PATH, SEARCH_TIMEOUT_SECS,
 };
-use reborn_core::Screen;
+use reborn_core::{Event, Screen};
 use serde_json::json;
 use std::{
     fs,
@@ -16,6 +16,9 @@ use std::{
 };
 
 const POLL_INTERVAL: Duration = Duration::from_millis(1500);
+/// Off the y2-dlp screens the queue is still followed while it has work, so
+/// the library can be scanned when it runs dry.
+const BACKGROUND_POLL_INTERVAL: Duration = Duration::from_secs(5);
 /// Step of the "Preparing." -> ".." -> "..." animation.
 const ANIM_INTERVAL: Duration = Duration::from_millis(500);
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(2);
@@ -32,6 +35,9 @@ pub(crate) struct Y2DlpWorker {
     rx: Receiver<Y2DlpReply>,
     last_poll: Option<Instant>,
     last_anim: Option<Instant>,
+    drain: DrainWatch,
+    /// The queue drained after finishing new songs; scan when the scanner is free.
+    scan_due: bool,
 }
 
 impl Y2DlpWorker {
@@ -50,6 +56,8 @@ impl Y2DlpWorker {
             rx: rep_rx,
             last_poll: None,
             last_anim: None,
+            drain: DrainWatch::default(),
+            scan_due: false,
         }
     }
 
@@ -167,13 +175,13 @@ fn fetch_status() -> Result<Y2DlpStatus, String> {
         }
     }
     let raw = fs::read_to_string(DEFAULT_STATUS_PATH)
-        .map_err(|_| "y2-dlp service is not running".to_owned())?;
-    serde_json::from_str::<Y2DlpStatus>(&raw).map_err(|_| "Invalid y2-dlp status".to_owned())
+        .map_err(|_| "Downloader is not running".to_owned())?;
+    serde_json::from_str::<Y2DlpStatus>(&raw).map_err(|_| "Invalid downloader status".to_owned())
 }
 
 fn ipc_call(payload: serde_json::Value, timeout: Duration) -> Result<Y2DlpIpcResponse, String> {
     let mut stream = UnixStream::connect(DEFAULT_SOCKET_PATH)
-        .map_err(|_| "y2-dlp service is not running".to_owned())?;
+        .map_err(|_| "Downloader is not running".to_owned())?;
     let _ = stream.set_read_timeout(Some(timeout));
     let _ = stream.set_write_timeout(Some(CONTROL_TIMEOUT));
     let line = format!("{payload}\n");
@@ -200,6 +208,9 @@ impl Runtime {
             changed = true;
             match reply {
                 Y2DlpReply::Status(Ok(status)) => {
+                    if self.y2_dlp.drain.observe(&status) {
+                        self.y2_dlp.scan_due = true;
+                    }
                     self.ui.y2_dlp.status = status;
                     self.ui.y2_dlp.daemon_online = true;
                     self.ui.y2_dlp.daemon_error = None;
@@ -237,11 +248,14 @@ impl Runtime {
                 | Screen::Y2DlpDrop
                 | Screen::Y2DlpSettings
         );
-        if on_y2_dlp
-            && self
-                .y2_dlp
-                .last_poll
-                .is_none_or(|t| t.elapsed() >= POLL_INTERVAL)
+        let interval = if on_y2_dlp {
+            Some(POLL_INTERVAL)
+        } else if self.ui.y2_dlp.daemon_online && has_work(&self.ui.y2_dlp.status) {
+            Some(BACKGROUND_POLL_INTERVAL)
+        } else {
+            None
+        };
+        if interval.is_some_and(|every| self.y2_dlp.last_poll.is_none_or(|t| t.elapsed() >= every))
         {
             self.y2_dlp.last_poll = Some(Instant::now());
             self.y2_dlp.send(Y2DlpRequest::Refresh);
@@ -262,6 +276,25 @@ impl Runtime {
         {
             self.y2_dlp.last_anim = Some(Instant::now());
             self.ui.y2_dlp.anim_frame = self.ui.y2_dlp.anim_frame.wrapping_add(1);
+            self.dirty.mark_render();
+        }
+        self.y2_dlp_scan_new_songs();
+    }
+
+    /// The queue ran dry after finishing new songs: one quick scan (unchanged
+    /// folders are skipped) puts them in the library; its toast says how
+    /// many were added. Waits while another scan runs or the player sleeps.
+    fn y2_dlp_scan_new_songs(&mut self) {
+        if !self.y2_dlp.scan_due
+            || self.model.library.scanning
+            || self.sleep_prepared
+            || self.model.sources.is_empty()
+        {
+            return;
+        }
+        if self.scanner.scan(self.model.sources.clone()).is_ok() {
+            self.y2_dlp.scan_due = false;
+            self.model.apply(Event::LibraryScanStarted);
             self.dirty.mark_render();
         }
     }

@@ -761,7 +761,7 @@ impl Ui {
             return Effect::None;
         }
         if key == "y2_dlp" || key.starts_with("y2dlp_") {
-            return self.y2_dlp_select(m, key);
+            return self.y2_dlp_select(m, tracks, key);
         }
         if key == "playlists" {
             Self::go(m, Screen::Playlists, "");

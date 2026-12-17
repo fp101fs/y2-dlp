@@ -10,6 +10,11 @@ fn a_scan_the_player_starts_is_silent_unless_it_read_new_songs() {
         scan_toast(745, 12, false).as_deref(),
         Some("12 new songs added")
     );
+    // One finished download.
+    assert_eq!(
+        scan_toast(746, 1, false).as_deref(),
+        Some("1 new song added")
+    );
 }
 
 #[test]

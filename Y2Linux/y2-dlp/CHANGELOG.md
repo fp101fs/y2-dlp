@@ -4,6 +4,27 @@ y2-dlp has its own version (`y2_dlp/__init__.py`, shown by `y2-dlp --version` an
 `version` in `/api/status`), independent of the Y2Linux/Y2Reborn base release it is
 built on (`1.0.0-beta.9.3.70`).
 
+## 0.2.6
+
+- **Select on a finished download plays it** (Reborn's Downloads screen):
+  the song plays now and what was playing goes on after it. A song the
+  library has not read yet starts Scan for Music instead.
+- **The library is scanned when the queue runs dry** after finishing new
+  songs (once per queue, a quick scan), even off the Add Music screens; the
+  toast says "N new songs added". Reborn follows the queue every 5 s in the
+  background while downloads are pending.
+- **"Add Music" instead of y2-dlp, no "YouTube" on the Y2.** Home's entry and
+  its screen are "Add Music" (the home menu key stays `y2_dlp`), search is
+  "Search for Music" ("Song, artist, album or keyword"), and messages say
+  "downloader" ("Downloader is busy, try again", "Update Downloader").
+- **Plainer wording.** The slow step now reads "Solving puzzle… this is
+  normal" with the hint "this step takes up to 3 min" (the solve is ~110 s on
+  the Y2, a whole download 2.2–2.5 min). The other phases say "Starting
+  downloader" and "Fetching song info". The Phone Drop page is titled "Add
+  Music", asks for "a video link" and searches by "Song, artist, album or
+  keyword"; it no longer says "YouTube". The CLI, logs and README keep the
+  names yt-dlp and y2-dlp.
+
 ## 0.2.5
 
 - **Official music videos match on iTunes despite a different length.** A

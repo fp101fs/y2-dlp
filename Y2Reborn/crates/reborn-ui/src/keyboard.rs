@@ -96,7 +96,7 @@ impl Purpose {
             Self::WifiPassword { .. } => "Wi-Fi Password".into(),
             Self::WifiName => "Other Network".into(),
             Self::RadioSearch => "Radio Search".into(),
-            Self::Y2DlpSearch => "Search YouTube".into(),
+            Self::Y2DlpSearch => "Search for Music".into(),
             Self::LibrarySearch => "Search".into(),
             Self::PlaylistNew => "New Playlist".into(),
             Self::PlaylistRename => "Rename Playlist".into(),
@@ -116,7 +116,7 @@ impl Purpose {
             }
             Self::WifiName => "Network name".into(),
             Self::RadioSearch => "Station name".into(),
-            Self::Y2DlpSearch => "Song, artist or keyword".into(),
+            Self::Y2DlpSearch => "Song, artist, album or keyword".into(),
             Self::LibrarySearch => "Artist, album or song".into(),
             Self::PlaylistNew | Self::PlaylistRename => "Playlist name".into(),
             Self::LastFmUser => "Username".into(),

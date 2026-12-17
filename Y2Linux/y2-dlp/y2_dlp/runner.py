@@ -59,9 +59,9 @@ FINISHING_DETAILS = (
     ("[EmbedThumbnail]", "Embedding cover art"),
 )
 PHASE_DETAILS = {
-    "starting": "Starting yt-dlp",
-    "extracting": "Fetching video info",
-    "solving": "Solving YouTube challenge",
+    "starting": "Starting downloader",
+    "extracting": "Fetching song info",
+    "solving": "Solving puzzle… this is normal",
     "downloading": "",
     "converting": "Re-encoding audio",
 }

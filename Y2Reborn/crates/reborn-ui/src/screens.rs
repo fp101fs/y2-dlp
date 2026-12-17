@@ -828,11 +828,11 @@ fn title_for(m: &AppModel, screen: Screen, filter: &str) -> String {
         Screen::RadioStations => "Stations".into(),
         Screen::RadioCategories => "Radio".into(),
         Screen::RadioInfo => "Station Info".into(),
-        Screen::Y2Dlp => "y2-dlp".into(),
+        Screen::Y2Dlp => "Add Music".into(),
         Screen::Y2DlpQueue => "Downloads / Queue".into(),
-        Screen::Y2DlpSearch => "Search YouTube".into(),
+        Screen::Y2DlpSearch => "Search for Music".into(),
         Screen::Y2DlpDrop => "Phone Drop (Wi-Fi)".into(),
-        Screen::Y2DlpSettings => "y2-dlp Settings".into(),
+        Screen::Y2DlpSettings => "Add Music Settings".into(),
         Screen::Playlists => "Playlists".into(),
         Screen::Playlist => std::path::Path::new(filter)
             .file_stem()

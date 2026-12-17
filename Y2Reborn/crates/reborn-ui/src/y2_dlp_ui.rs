@@ -2,8 +2,9 @@
 use crate::{keyboard, pages::Page, Item, RowKind, Ui, WifiStatus};
 use reborn_core::{
     y2_dlp::{self, Y2DlpRequest, Y2DlpSearchResult, Y2DlpStatus},
-    AppModel, Effect, Screen,
+    AppModel, Effect, Screen, Track,
 };
+use std::path::Path;
 
 #[derive(Clone, Debug, Default)]
 pub struct Y2DlpView {
@@ -59,7 +60,7 @@ pub(crate) fn hub_page(ui: &Ui) -> Page {
         Item::new("Downloads / Queue", "y2dlp_queue")
             .with_secondary(active_note)
             .with_kind(RowKind::Chevron),
-        Item::new("Search YouTube", "y2dlp_search")
+        Item::new("Search for Music", "y2dlp_search")
             .with_secondary(if ui.y2_dlp.wifi_connected(ui) {
                 "Top 10 audio"
             } else {
@@ -112,7 +113,7 @@ pub(crate) fn queue_page(ui: &Ui) -> Page {
     page.status = Some(if ui.y2_dlp.status.paused {
         "Queue paused · Select Resume Queue to continue.".into()
     } else {
-        "Select failed to retry · Hold Select to cancel.".into()
+        "Select to play or retry · Hold Select to remove.".into()
     });
     page
 }
@@ -120,7 +121,7 @@ pub(crate) fn queue_page(ui: &Ui) -> Page {
 pub(crate) fn search_page(ui: &Ui) -> Page {
     if !ui.y2_dlp.wifi_connected(ui) {
         let mut page = Page::rows(vec![Item::new("Wi-Fi Settings", "wifi")]);
-        page.status = Some("Offline — connect to Wi-Fi to search YouTube.".into());
+        page.status = Some("Offline — connect to Wi-Fi to search for music.".into());
         return page;
     }
     let mut rows = vec![Item::new("New Search", "y2dlp_search_prompt")
@@ -136,7 +137,7 @@ pub(crate) fn search_page(ui: &Ui) -> Page {
     }
     let mut page = Page::rows(rows);
     if ui.y2_dlp.searching {
-        page.status = Some("Searching YouTube…".into());
+        page.status = Some("Searching…".into());
     } else if let Some(err) = &ui.y2_dlp.search_error {
         page.status = Some(err.clone());
     } else if !ui.y2_dlp.search_results.is_empty() {
@@ -178,15 +179,33 @@ pub(crate) fn settings_page(ui: &Ui) -> Page {
         Item::new("Audio Format", "y2dlp_cycle_format")
             .with_secondary(cfg.audio_format.to_uppercase()),
         Item::new("Output Folder", "y2dlp_cycle_outdir").with_secondary(cfg.output_dir.clone()),
-        Item::new("Update yt-dlp", "y2dlp_update").with_secondary(update_note),
+        Item::new("Update Downloader", "y2dlp_update").with_secondary(update_note),
     ];
     let mut page = Page::rows(rows);
     page.status = Some("Downloads always save to microSD (/media/sd).".into());
     page
 }
 
+/// The library song a finished download wrote. The daemon reports the last
+/// destination yt-dlp printed; a file renamed afterwards still matches by its
+/// folder and name without the extension.
+pub(crate) fn downloaded_track(tracks: &[Track], output_path: &str) -> Option<usize> {
+    let wanted = Path::new(output_path);
+    tracks.iter().position(|t| t.path == wanted).or_else(|| {
+        let stem = wanted.file_stem()?;
+        tracks
+            .iter()
+            .position(|t| t.path.parent() == wanted.parent() && t.path.file_stem() == Some(stem))
+    })
+}
+
 impl Ui {
-    pub(crate) fn y2_dlp_select(&mut self, m: &mut AppModel, key: &str) -> Effect {
+    pub(crate) fn y2_dlp_select(
+        &mut self,
+        m: &mut AppModel,
+        tracks: &[Track],
+        key: &str,
+    ) -> Effect {
         match key {
             "y2_dlp" => {
                 Self::go(m, Screen::Y2Dlp, "");
@@ -237,10 +256,10 @@ impl Ui {
             }
             "y2dlp_update" => {
                 if !self.y2_dlp.wifi_connected(self) {
-                    self.flash("Connect to Wi-Fi to update yt-dlp");
+                    self.flash("Connect to Wi-Fi to update the downloader");
                     return Effect::None;
                 }
-                self.flash("Updating yt-dlp…");
+                self.flash("Updating downloader…");
                 Effect::Y2Dlp(Y2DlpRequest::UpdateYtDlp)
             }
             other => {
@@ -249,6 +268,21 @@ impl Ui {
                         if item.state == "error" {
                             self.flash("Retrying download…");
                             return Effect::Y2Dlp(Y2DlpRequest::Retry(id.to_owned()));
+                        }
+                        if item.state == "done" && !item.output_path.is_empty() {
+                            if let Some(index) =
+                                downloaded_track(tracks, &item.output_path)
+                            {
+                                Self::go(m, Screen::NowPlaying, "");
+                                return Effect::PlayNow(index);
+                            }
+                            // Not scanned yet (the scan after the queue
+                            // drains may still be running).
+                            if m.library.scanning {
+                                self.flash("Adding to your library… try again shortly");
+                                return Effect::None;
+                            }
+                            return Effect::ScanLibrary;
                         }
                         self.flash("Hold Select to cancel or remove");
                     }

@@ -62,7 +62,7 @@ pub struct Y2DlpItem {
     /// (or from a daemon that predates phases).
     #[serde(default)]
     pub phase: String,
-    /// Short human label for the phase, e.g. "Solving YouTube challenge".
+    /// Short human label for the phase, e.g. "Solving puzzle… this is normal".
     #[serde(default)]
     pub detail: String,
     /// Seconds the current phase has been running (daemon clock).
@@ -240,7 +240,8 @@ pub fn item_summary(item: &Y2DlpItem, frame: u32) -> String {
 }
 
 /// Extra line under the summary for slow phases: the real sub-step, how long
-/// it has run, and (while preparing) that the start can take ~2 minutes.
+/// it has run, and (while preparing) that the step can take up to 3 minutes
+/// (the challenge solve alone is ~110 s on the Y2).
 pub fn item_hint(item: &Y2DlpItem) -> Option<String> {
     let slow = is_preparing(item) || item.phase == "converting";
     if !slow {
@@ -252,9 +253,49 @@ pub fn item_hint(item: &Y2DlpItem) -> Option<String> {
     }
     parts.push(format_elapsed(item.phase_elapsed));
     if is_preparing(item) {
-        parts.push("can take about 2 min to start".into());
+        parts.push("this step takes up to 3 min".into());
     }
     Some(parts.join(" · "))
+}
+
+/// True while the daemon is downloading or has songs waiting.
+pub fn has_work(status: &Y2DlpStatus) -> bool {
+    status.active.is_some() || status.queued_count > 0
+}
+
+/// Watches daemon statuses for a queue that finished something new and then
+/// ran dry: the new files are not in the library until it is scanned, once.
+#[derive(Clone, Debug, Default)]
+pub struct DrainWatch {
+    /// Ids already `done` in the last status; `None` before the first, so
+    /// downloads finished before the player started do not count.
+    known_done: Option<std::collections::HashSet<String>>,
+    /// A new download finished since the last drained queue.
+    finished: bool,
+}
+
+impl DrainWatch {
+    /// Feed every status; true once per drained queue that finished at
+    /// least one new download.
+    pub fn observe(&mut self, status: &Y2DlpStatus) -> bool {
+        let done: std::collections::HashSet<String> = status
+            .items
+            .iter()
+            .filter(|i| i.state == "done")
+            .map(|i| i.id.clone())
+            .collect();
+        if let Some(known) = &self.known_done {
+            if done.iter().any(|id| !known.contains(id)) {
+                self.finished = true;
+            }
+        }
+        self.known_done = Some(done);
+        if self.finished && !has_work(status) {
+            self.finished = false;
+            return true;
+        }
+        false
+    }
 }
 
 /// A failed IPC read in the owner's words. A socket read timeout surfaces as
@@ -264,8 +305,8 @@ pub fn ipc_read_error(kind: std::io::ErrorKind, searching: bool) -> String {
     use std::io::ErrorKind::{TimedOut, WouldBlock};
     match (kind, searching) {
         (WouldBlock | TimedOut, true) => SEARCH_TIMEOUT_MESSAGE.into(),
-        (WouldBlock | TimedOut, false) => "y2-dlp is busy, try again".into(),
-        _ => "Lost connection to y2-dlp, try again".into(),
+        (WouldBlock | TimedOut, false) => "Downloader is busy, try again".into(),
+        _ => "Lost connection to the downloader, try again".into(),
     }
 }
 
@@ -292,9 +333,46 @@ mod tests {
         );
         assert_eq!(
             ipc_read_error(ErrorKind::WouldBlock, false),
-            "y2-dlp is busy, try again"
+            "Downloader is busy, try again"
         );
         assert!(!ipc_read_error(ErrorKind::ConnectionReset, true).contains("os error"));
+    }
+
+    fn status_of(items: &[(&str, &str)], queued: usize) -> Y2DlpStatus {
+        let items: Vec<Y2DlpItem> = items
+            .iter()
+            .map(|(id, state)| {
+                serde_json::from_value(serde_json::json!({"id": id, "state": state}))
+                    .expect("item JSON")
+            })
+            .collect();
+        Y2DlpStatus {
+            active: items.iter().find(|i| i.state == "downloading").cloned(),
+            queued_count: queued,
+            items,
+            ..Y2DlpStatus::default()
+        }
+    }
+
+    #[test]
+    fn a_drained_queue_asks_for_one_scan() {
+        let mut watch = DrainWatch::default();
+        // Songs finished before the player started are already scanned.
+        assert!(!watch.observe(&status_of(&[("a", "done")], 0)));
+        assert!(!watch.observe(&status_of(&[("a", "done"), ("b", "downloading")], 1)));
+        // b finished but c is still waiting: not yet.
+        assert!(!watch.observe(&status_of(&[("a", "done"), ("b", "done")], 1)));
+        assert!(!watch.observe(&status_of(
+            &[("a", "done"), ("b", "done"), ("c", "downloading")],
+            0
+        )));
+        // c failed and the queue ran dry: b is new, so scan once.
+        let drained = status_of(&[("a", "done"), ("b", "done"), ("c", "error")], 0);
+        assert!(watch.observe(&drained));
+        assert!(!watch.observe(&drained));
+        // A queue that only failed, or was cleared, asks for nothing.
+        assert!(!watch.observe(&status_of(&[("d", "error")], 0)));
+        assert!(!watch.observe(&status_of(&[], 0)));
     }
 
     #[test]
@@ -346,7 +424,7 @@ mod tests {
     #[test]
     fn summarises_real_phases_with_animated_dots() {
         let raw = r#"{"id": "a", "state": "downloading", "percent": 0.0,
-            "phase": "solving", "detail": "Solving YouTube challenge", "phase_elapsed": 65}"#;
+            "phase": "solving", "detail": "Solving puzzle… this is normal", "phase_elapsed": 65}"#;
         let mut item: Y2DlpItem = serde_json::from_str(raw).expect("item JSON");
         assert!(is_preparing(&item) && animates(&item));
         assert_eq!(item_summary(&item, 0), "Preparing.");
@@ -355,7 +433,7 @@ mod tests {
         assert_eq!(item_summary(&item, 3), "Preparing.");
         assert_eq!(
             item_hint(&item).as_deref(),
-            Some("Solving YouTube challenge · 1:05 · can take about 2 min to start")
+            Some("Solving puzzle… this is normal · 1:05 · this step takes up to 3 min")
         );
 
         item.state = "converting".into();

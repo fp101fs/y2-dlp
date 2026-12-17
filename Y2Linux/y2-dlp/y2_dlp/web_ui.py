@@ -16,7 +16,7 @@ INDEX_HTML = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>y2-dlp · Innioasis Y2</title>
+<title>Add Music · Innioasis Y2</title>
 <style>
   :root {
     --bg: #0f1115; --card: #181c24; --border: #272d3a;
@@ -74,17 +74,17 @@ INDEX_HTML = """<!doctype html>
 <body>
 <div class="wrap">
   <header>
-    <h1>y2-dlp</h1>
+    <h1>Add Music</h1>
     <span class="pill" id="meta">Connecting...</span>
   </header>
 
   <section class="card">
     <div class="row">
-      <input id="url" type="url" placeholder="Paste YouTube URL...">
+      <input id="url" type="url" placeholder="Paste a video link...">
       <button id="addBtn">Add</button>
     </div>
     <div class="row">
-      <input id="q" type="text" placeholder="Search YouTube audio...">
+      <input id="q" type="text" placeholder="Song, artist, album or keyword...">
       <button class="sec" id="searchBtn">Search</button>
     </div>
     <div class="row">
@@ -146,7 +146,7 @@ function describe(it) {
   const el = mmss(it.phase_elapsed);
   if (PREPARING.includes(ph))
     return {label: "Preparing", anim: true, indet: true,
-            hint: [it.detail, el, "can take about 2 min to start"].filter(Boolean).join(" · ")};
+            hint: [it.detail, el, "this step takes up to 3 min"].filter(Boolean).join(" · ")};
   if (ph === "converting")
     return {label: "Converting audio", anim: true, indet: true,
             hint: [it.detail, el].filter(Boolean).join(" · ")};
@@ -170,7 +170,7 @@ async function refresh() {
     const data = await api("/api/status");
     const st = data.status || data;
     $("meta").textContent = (st.config ? st.config.output_dir : "") +
-      (st.yt_dlp_version ? " · yt-dlp " + st.yt_dlp_version : "");
+      (st.yt_dlp_version ? " · downloader " + st.yt_dlp_version : "");
     if (st.config && st.config.audio_format) $("fmt").value = st.config.audio_format;
     if (st.config && typeof st.config.online_tags === "boolean")
       $("tags").value = st.config.online_tags ? "on" : "off";
@@ -223,7 +223,7 @@ $("searchBtn").onclick = async () => {
   const query = $("q").value.trim();
   if (!query) return;
   $("searchBtn").disabled = true;
-  toast("Searching YouTube...");
+  toast("Searching...");
   try {
     const r = await api("/api/search", {query});
     if (!r.ok) { toast(r.error || "Search failed", true); return; }

@@ -71,13 +71,13 @@ class RunnerParserTests(unittest.TestCase):
         # Captured from yt-dlp 2026.12.12 on the Y2 (see runner.py).
         cases = [
             ("[youtube] Extracting URL: https://www.youtube.com/watch?v=LrM_Y39Gmhk",
-             "downloading", "extracting", "Fetching video info"),
+             "downloading", "extracting", "Fetching song info"),
             ("[youtube] LrM_Y39Gmhk: Downloading player 1ba5f3ca-tcl",
-             "downloading", "extracting", "Fetching video info"),
+             "downloading", "extracting", "Fetching song info"),
             ("[youtube] [jsc:quickjs] Solving JS challenges using quickjs",
-             "downloading", "solving", "Solving YouTube challenge"),
+             "downloading", "solving", "Solving puzzle… this is normal"),
             ("[info] LrM_Y39Gmhk: Downloading 1 format(s): 140",
-             "downloading", "extracting", "Fetching video info"),
+             "downloading", "extracting", "Fetching song info"),
             ("[download]  48.3% of    2.07MiB at    3.45MiB/s ETA 00:00",
              "downloading", "downloading", ""),
             ("[download] 100% of    2.01MiB in 00:00:00 at 3.01MiB/s",
@@ -374,7 +374,7 @@ class DaemonIntegrationTests(unittest.TestCase):
         base = f"http://127.0.0.1:{self.web.bound_port}"
         with urllib.request.urlopen(f"{base}/") as resp:
             html = resp.read().decode("utf-8")
-            self.assertIn("<title>y2-dlp", html)
+            self.assertIn("<title>Add Music", html)
         with urllib.request.urlopen(f"{base}/api/status") as resp:
             payload = json.loads(resp.read().decode("utf-8"))
             self.assertTrue(payload["ok"])
@@ -421,7 +421,7 @@ class PhaseTrackingTests(unittest.TestCase):
         active = mgr.snapshot()["active"]
         self.assertEqual(active["state"], "downloading")
         self.assertEqual(active["phase"], "solving")
-        self.assertEqual(active["detail"], "Solving YouTube challenge")
+        self.assertEqual(active["detail"], "Solving puzzle… this is normal")
         self.assertGreaterEqual(active["phase_elapsed"], 0)
         release.set()
         deadline = time.time() + 3.0

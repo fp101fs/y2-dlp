@@ -17,7 +17,7 @@ pub const HOME_HIDEABLE: [(&str, &str); 6] = [
     ("videos", "Videos"),
     ("playlists", "Playlists"),
     ("radio", "Radio"),
-    ("y2_dlp", "y2-dlp"),
+    ("y2_dlp", "Add Music"),
     ("search", "Search"),
 ];
 
@@ -33,7 +33,7 @@ pub const HOME_PLACES: [(&str, &str); 12] = [
     ("folders", "Folders"),
     ("playlists", "Playlists"),
     ("radio", "Radio"),
-    ("y2_dlp", "y2-dlp"),
+    ("y2_dlp", "Add Music"),
     ("search", "Search"),
 ];
 
