@@ -142,6 +142,21 @@ class MatchTests(unittest.TestCase):
         found, _ = self.find("Guns N' Roses - Sweet Child O' Mine (Official Music Video)", duration=303.0, results=gnr)
         self.assertEqual(found.album, "Appetite for Destruction")
 
+    def test_best_of_named_after_the_band_loses_to_the_studio_album(self) -> None:
+        # Real iTunes data: both date the song 1991-09-24; only the length told them apart.
+        results = [
+            song("Nirvana", "Come As You Are", "Nirvana", 219.1, "1991-09-24T12:00:00Z", trackNumber=6, trackCount=14),
+            song("Nirvana", "Come As You Are", "Nevermind", 219.0, "1991-09-24T12:00:00Z", trackNumber=3, trackCount=13),
+        ]
+        found, _ = self.find("Nirvana - Come As You Are (Official Music Video)", duration=224.2, results=results)
+        self.assertEqual((found.album, found.track_no), ("Nevermind", 3))
+        # A self-titled debut with nothing else that year still wins.
+        debut = [
+            song("Korn", "Blind", "Korn", 259.0, "1994-10-11T07:00:00Z"),
+            song("Korn", "Blind", "Live & Rare", 260.0, "2006-05-02T07:00:00Z"),
+        ]
+        self.assertEqual(self.find("Korn - Blind", duration=259.0, results=debut)[0].album, "Korn")
+
     def test_wider_window_is_only_for_official_videos(self) -> None:
         aha = [song("a-ha", "Take On Me", "Hunting High and Low", 228.5)]
         for title in ("a-ha - Take On Me", "a-ha - Take On Me (Official Audio)",

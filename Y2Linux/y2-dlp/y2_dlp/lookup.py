@@ -26,6 +26,7 @@ hold, else the title rules' tags stay as they are:
 
 Of the results that pass, the original album wins over a single, an EP or a
 compilation ("Greatest Hits", "Various Artists"), then the earliest year, then
+an album not named after the artist (a best-of like Nirvana's "Nirvana"), then
 the plain album over a deluxe edition. "Remaster(ed)" notes are dropped from
 song and album names.
 A full-album upload ("Artist - Album (Full Album)", 0.2.5) is looked up as an
@@ -225,12 +226,21 @@ def _is_compilation(result: dict[str, Any]) -> bool:
     return various or bool(_COMPILATION.search(album))
 
 
+def _is_self_titled(result: dict[str, Any]) -> bool:
+    album = _drop_groups(_ALBUM_KIND.sub("", str(result.get("collectionName") or "")), _EDITION)
+    return fold(album) == fold(str(result.get("artistName") or ""))
+
+
 def _rank(result: dict[str, Any], duration: float) -> tuple[Any, ...]:
     album = str(result.get("collectionName") or "")
     return (
         _is_compilation(result),
         bool(_ALBUM_KIND.search(album)),
         str(result.get("releaseDate") or "9999")[:4],
+        # Same year: a best-of named after the band (Nirvana's "Nirvana", 2002,
+        # dates "Come As You Are" 1991) loses to the studio album. A self-titled
+        # debut with nothing else that year still wins.
+        _is_self_titled(result),
         bool(_EDITION.search(album)),
         str(result.get("releaseDate") or "9999"),
         abs((_seconds(result) or 0) - duration),

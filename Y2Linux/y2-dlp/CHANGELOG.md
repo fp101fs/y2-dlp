@@ -35,7 +35,11 @@ built on (`1.0.0-beta.9.3.70`).
   `retag --online` now looks up album files too and leaves one alone once its
   tags read as the match.
 - "The Singles ..." albums (e.g. a-ha's *The Singles 1984-2004*) count as
-  compilations, so the studio album wins over them.
+  compilations, so the studio album wins over them. Between albums of the
+  same year, one named after the artist loses: Nirvana's 2002 best-of
+  *Nirvana* dates "Come As You Are" 1991 like *Nevermind*, and the wider
+  window let it win (found on the Y2); a self-titled debut with nothing else
+  that year (Korn's *Korn*) still wins.
 - Run `y2-dlp retag --online` to look up songs already on the card again
   (searches from the last 30 days are cached, so it is quick). On the
   developer's Y2 (0.2.5 pushed over SSH), the dry run over the 23-file card
