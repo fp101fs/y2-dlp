@@ -49,9 +49,13 @@ def handle_command(manager: DownloadManager, req: dict[str, Any]) -> dict[str, A
         if cmd == "set_config":
             audio_format = req.get("audio_format")
             output_dir = req.get("output_dir")
+            online_tags = req.get("online_tags")
+            if online_tags is not None and not isinstance(online_tags, bool):
+                return {"ok": False, "error": "online_tags must be true or false"}
             cfg = manager.set_config(
                 audio_format=str(audio_format) if audio_format is not None else None,
                 output_dir=str(output_dir) if output_dir is not None else None,
+                online_tags=online_tags,
             )
             return {"ok": True, "config": cfg}
         if cmd == "update_yt_dlp":

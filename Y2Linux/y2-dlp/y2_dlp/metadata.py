@@ -71,6 +71,11 @@ def _clean_track(text: str) -> str:
             return text
 
 
+def clean_title(title: str) -> str:
+    """`title` without noise such as "(Official Video)", "[HD]" or "| Full CD"."""
+    return _clean_track(title.strip())
+
+
 def split_title(title: str) -> Split | None:
     """"Artist - Song ..." -> (artist, song, album); None if it isn't one."""
     parts = _DASH.split(title.strip(), maxsplit=1)

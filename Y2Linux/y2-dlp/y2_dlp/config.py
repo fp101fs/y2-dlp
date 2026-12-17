@@ -33,6 +33,9 @@ class Config:
     listen_host: str = "0.0.0.0"
     listen_port: int = 8080
     queue_poll_seconds: float = 3.0
+    # Look up album, year, genre, track number and square cover art on
+    # iTunes for ordinary uploads (y2_dlp/lookup.py, 0.2.4).
+    online_tags: bool = True
 
     def validate_output_dir(self, path: str) -> str:
         """Ensure media downloads only target microSD unless explicitly overridden for tests."""
@@ -76,6 +79,7 @@ class Config:
             "archive_path": self.archive_path,
             "queue_file": self.queue_file,
             "listen_port": self.listen_port,
+            "online_tags": self.online_tags,
         }
 
     def save(self) -> None:
@@ -86,6 +90,7 @@ class Config:
             "audio_format": self.audio_format,
             "output_dir": self.output_dir,
             "listen_port": self.listen_port,
+            "online_tags": self.online_tags,
         }
         tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         os.replace(tmp, target)
@@ -126,6 +131,8 @@ class Config:
                         port = int(data["listen_port"])
                         if 1024 <= port <= 65535:
                             cfg.listen_port = port
+                    if isinstance(data.get("online_tags"), bool):
+                        cfg.online_tags = data["online_tags"]
             except (OSError, ValueError, TypeError):
                 pass
         return cfg

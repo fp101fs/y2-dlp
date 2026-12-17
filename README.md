@@ -285,11 +285,21 @@ image's `/usr/lib/y2-dlp`.
   `y2_dlp/metadata.py`, run by the yt-dlp plugin `yt_dlp_plugins/postprocessor/y2meta.py`
   (`--plugin-dirs`, yt-dlp ≥ 2025.02). Files are named after the video title and go to
   `Music/y2-dlp/<artist, or channel>/`.
+- **iTunes lookup (0.2.4).** Ordinary uploads are also searched on Apple's iTunes Search
+  API (free, no key). Only a confident match is used: length within 5 s, the same song name
+  (version notes like "(Remastered)" ignored, "(Live)"/"(Remix)" not) and an agreeing artist
+  (from the title, or the channel for titles without " - "). A match adds the real artist,
+  album, year, genre, track/disc number and the square album cover; anything else keeps the
+  title rules' tags. Rules in `y2_dlp/lookup.py`, cache in `/data/y2-dlp/itunes-cache.json`.
+  On by default; turn it off in the web UI, with `y2-dlp online-tags off`, or with
+  `"online_tags": false` in `config.json` (a lookup sends the video title to Apple).
 - **Fixing older downloads:** `y2-dlp retag` lists how files downloaded before 0.2.3 would
   be re-tagged by these rules (channel or video title as artist); `y2-dlp retag --apply`
   writes the tags (files are not moved or renamed; YouTube Music and hand-edited files are
   left alone). Then run **Scan for Music** in Reborn: its automatic scan can miss tag-only
-  edits.
+  edits. `y2-dlp retag --online [--apply]` also looks these files up on iTunes (album, year,
+  genre, track number, square cover); new searches are ~3 s apart, so ~25 min for 500 songs
+  the first time; cached ones are instant.
 - Useful on-device checks: `ffmpeg -hide_banner -filters | grep scale`,
   `/data/y2-dlp/y2-dlp --version`, `/data/y2-dlp/y2-dlp status`,
   `curl -s http://127.0.0.1:8080/api/status`, `y2-platform media status --json`,

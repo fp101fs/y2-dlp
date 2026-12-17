@@ -93,6 +93,10 @@ INDEX_HTML = """<!doctype html>
         <option value="opus">Format: Opus</option>
         <option value="mp3">Format: MP3</option>
       </select>
+      <select id="tags" aria-label="Tags">
+        <option value="on">Tags: title + iTunes lookup</option>
+        <option value="off">Tags: from title only</option>
+      </select>
       <button class="sec" id="pauseBtn">Pause</button>
       <button class="sec" id="scanBtn">Scan queue.txt</button>
       <button class="sec" id="clearBtn">Clear Done</button>
@@ -168,6 +172,8 @@ async function refresh() {
     $("meta").textContent = (st.config ? st.config.output_dir : "") +
       (st.yt_dlp_version ? " · yt-dlp " + st.yt_dlp_version : "");
     if (st.config && st.config.audio_format) $("fmt").value = st.config.audio_format;
+    if (st.config && typeof st.config.online_tags === "boolean")
+      $("tags").value = st.config.online_tags ? "on" : "off";
     $("pauseBtn").textContent = st.paused ? "Resume" : "Pause";
     const items = st.items || [];
     if (!items.length) {
@@ -239,6 +245,11 @@ $("searchBtn").onclick = async () => {
 $("fmt").onchange = async () => {
   const r = await api("/api/config", {audio_format: $("fmt").value});
   toast(r.ok ? "Format set to " + $("fmt").value : (r.error || "Error"), !r.ok);
+};
+$("tags").onchange = async () => {
+  const on = $("tags").value === "on";
+  const r = await api("/api/config", {online_tags: on});
+  toast(r.ok ? (on ? "Tags: looked up on iTunes" : "Tags: from the title only") : (r.error || "Error"), !r.ok);
 };
 $("pauseBtn").onclick = async () => { await api("/api/pause", {}); refresh(); };
 $("scanBtn").onclick = async () => {

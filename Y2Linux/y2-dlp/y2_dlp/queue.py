@@ -270,12 +270,19 @@ class DownloadManager:
         self.write_status()
         return paused
 
-    def set_config(self, audio_format: str | None = None, output_dir: str | None = None) -> dict[str, Any]:
+    def set_config(
+        self,
+        audio_format: str | None = None,
+        output_dir: str | None = None,
+        online_tags: bool | None = None,
+    ) -> dict[str, Any]:
         with self._lock:
             if audio_format is not None:
                 self.cfg.audio_format = self.cfg.validate_format(audio_format)
             if output_dir is not None:
                 self.cfg.output_dir = self.cfg.validate_output_dir(output_dir)
+            if online_tags is not None:
+                self.cfg.online_tags = online_tags
             public = self.cfg.to_public_dict()
         self.write_status()
         # config.json lives on the card: save it inside a short write window.

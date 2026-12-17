@@ -55,17 +55,29 @@ def main(argv: list[str] | None = None) -> int:
         description="Older downloads have the channel (before 0.2.2) or the video title (0.2.2) "
         "as artist. Re-tag them as new downloads are: 'Artist - Song' titles are split into "
         "artist and song, other uploads keep the video title as artist and song. "
-        "YouTube Music tracks are left alone. Lists the changes; writes them only with --apply.",
+        "YouTube Music tracks are left alone. With --online, songs are also looked up on iTunes "
+        "(album, year, genre, track number, square cover art; only confident matches). "
+        "Lists the changes; writes them only with --apply.",
     )
     p_retag.add_argument("--apply", action="store_true", help="write the tags (default: dry run)")
     p_retag.add_argument("--dir", default=cfg.output_dir, help=f"music folder (default {cfg.output_dir})")
+    p_retag.add_argument(
+        "--online",
+        action="store_true",
+        help="also look songs up on iTunes: album, year, genre, track number, square cover art",
+    )
+
+    p_online = sub.add_parser(
+        "online-tags", help="Look up tags and cover art on iTunes for new downloads (on/off)"
+    )
+    p_online.add_argument("state", choices=["on", "off"])
 
     args = parser.parse_args(argv)
     if args.cmd == "retag":
         # Runs here, not in the daemon: it only reads and rewrites tags.
         from y2_dlp.retag import run as run_retag
 
-        return run_retag(args.dir, args.apply)
+        return run_retag(args.dir, args.apply, online=args.online)
     if args.cmd == "status":
         payload = {"cmd": "status"}
     elif args.cmd == "add":
@@ -86,6 +98,8 @@ def main(argv: list[str] | None = None) -> int:
         payload = {"cmd": "update_yt_dlp"}
     elif args.cmd == "format":
         payload = {"cmd": "set_config", "audio_format": args.audio_format}
+    elif args.cmd == "online-tags":
+        payload = {"cmd": "set_config", "online_tags": args.state == "on"}
     else:
         return 2
 

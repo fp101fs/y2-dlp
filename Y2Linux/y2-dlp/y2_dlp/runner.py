@@ -291,8 +291,11 @@ def _js_runtime_args(cfg: Config) -> list[str]:
 DATA_PYLIB = "/data/y2-dlp/pylib"
 
 
-def _yt_dlp_env() -> dict[str, str]:
+def _yt_dlp_env(cfg: Config | None = None) -> dict[str, str]:
     env = os.environ.copy()
+    if cfg is not None:
+        # Read by the Y2Meta plugin (y2_dlp/lookup.py): iTunes lookups on/off.
+        env["Y2_DLP_ONLINE_TAGS"] = "1" if cfg.online_tags else "0"
     # Y2_DLP_ROOT: the Y2Meta plugin imports y2_dlp.metadata.
     paths = [p for p in (DATA_PYLIB,) if os.path.isdir(p)] + [Y2_DLP_ROOT]
     env["PYTHONPATH"] = os.pathsep.join(p for p in (*paths, env.get("PYTHONPATH", "")) if p)
@@ -454,7 +457,7 @@ def run_download(
         stderr=subprocess.STDOUT,
         text=True,
         bufsize=1,
-        env=_yt_dlp_env(),
+        env=_yt_dlp_env(cfg),
     )
     if on_spawn:
         on_spawn(proc)

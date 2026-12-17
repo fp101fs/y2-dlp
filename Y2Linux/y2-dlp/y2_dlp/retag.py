@@ -21,17 +21,27 @@ A file whose tags already are what the rules make of its file name is done,
 so running it again changes nothing. Artist, title, album and album artist
 change; cover art and every other tag stay, and files are neither moved nor
 renamed.
+
+`--online` (0.2.4) also looks each of these files (to retag or done, no
+album yet) up on iTunes as new downloads are (y2_dlp/lookup.py), using the
+file's own length for the match. A match writes artist, title, album, album
+artist, year, genre, track and disc number and square cover art; no match
+leaves the title rules' tags. A matched file has an album, so later runs
+leave it alone.
 """
 
 from __future__ import annotations
 
+import base64
 import os
 import re
 import shutil
 import sys
+import time
 from dataclasses import dataclass, field
 from typing import Any, Iterable, TextIO
 
+from .lookup import Found, Lookup, LookupFailed, RateLimited
 from .metadata import Split, upload_tags
 
 AUDIO_EXTENSIONS = (".m4a", ".opus", ".ogg", ".mp3")
@@ -67,6 +77,8 @@ class Plan:
     reason: str
     old: Split | None = None
     new: Split | None = None
+    found: Found | None = None  # iTunes match (--online)
+    note: str = ""  # why --online found nothing
 
 
 def as_folder_name(name: str) -> str:
@@ -127,7 +139,7 @@ def classify(tags: Tags | None, folder: str, stem: str) -> tuple[str, str, Split
         return DONE, "already tagged by the current rules", None
     if tags.album or tags.album_artist:
         what = f"album {tags.album!r}" if tags.album else f"album artist {tags.album_artist!r}"
-        return KEEP, f"YouTube Music track ({what})", None
+        return KEEP, f"has an {what}: YouTube Music track or matched online", None
     if tags.description.lstrip().casefold().startswith(YT_MUSIC_DESCRIPTION):
         return KEEP, "YouTube Music track (auto-generated 'Provided to YouTube by')", None
     if _norm(tags.title) != stem.strip().casefold():
@@ -226,12 +238,14 @@ def read_tags(audio: Any) -> Tags | None:
     return None
 
 
-def set_tags(audio: Any, want: Split) -> None:
-    """Write artist, title, album and album artist; everything else (cover art
-    too) stays. An empty album removes album and album artist."""
+def set_tags(audio: Any, want: Split, album_artist: str | None = None) -> None:
+    """Write artist, title, album and album artist (default: the artist when
+    there is an album); everything else (cover art too) stays. An empty album
+    removes album and album artist."""
     t = audio.tags
     kind = _kind(audio)
-    album_artist = want.artist if want.album else ""
+    if album_artist is None or not want.album:
+        album_artist = want.artist if want.album else ""
     if kind == "mp4":
         keys = {"\xa9ART": want.artist, "\xa9nam": want.track, "\xa9alb": want.album, "aART": album_artist}
     elif kind == "vorbis":
@@ -257,6 +271,86 @@ def set_tags(audio: Any, want: Split) -> None:
             t[key] = [value]
         elif key in t:
             del t[key]
+
+
+def _number(n: int, total: int) -> str:
+    return f"{n}/{total}" if total else str(n)
+
+
+def set_extras(audio: Any, found: Found, art: bytes | None) -> None:
+    """Year, genre, track and disc number and (if given) the JPEG cover, which
+    replaces the old one. Values iTunes did not give are left as they are."""
+    t = audio.tags
+    kind = _kind(audio)
+    if kind == "mp4":
+        from mutagen.mp4 import MP4Cover
+
+        if found.year:
+            t["\xa9day"] = [found.year]
+        if found.genre:
+            t["\xa9gen"] = [found.genre]
+        if found.track_no:
+            t["trkn"] = [(found.track_no, found.track_count)]
+        if found.disc_no:
+            t["disk"] = [(found.disc_no, found.disc_count)]
+        if art:
+            t["covr"] = [MP4Cover(art, imageformat=MP4Cover.FORMAT_JPEG)]
+    elif kind == "vorbis":
+        values = {
+            "date": found.year,
+            "genre": found.genre,
+            "tracknumber": str(found.track_no) if found.track_no else "",
+            "tracktotal": str(found.track_count) if found.track_no and found.track_count else "",
+            "discnumber": str(found.disc_no) if found.disc_no else "",
+            "disctotal": str(found.disc_count) if found.disc_no and found.disc_count else "",
+        }
+        for key, value in values.items():
+            if value:
+                t[key] = [value]
+        if art:
+            from mutagen.flac import Picture
+
+            pic = Picture()
+            pic.type = 3  # front cover
+            pic.mime = "image/jpeg"
+            pic.data = art
+            for key in ("coverart", "coverartmime"):
+                if key in t:
+                    del t[key]
+            t["metadata_block_picture"] = [base64.b64encode(pic.write()).decode("ascii")]
+    elif kind == "id3":
+        from mutagen.id3 import APIC, TCON, TDRC, TPOS, TRCK
+
+        frames = {
+            "TDRC": (TDRC, found.year),
+            "TCON": (TCON, found.genre),
+            "TRCK": (TRCK, _number(found.track_no, found.track_count) if found.track_no else ""),
+            "TPOS": (TPOS, _number(found.disc_no, found.disc_count) if found.disc_no else ""),
+        }
+        for key, (frame, value) in frames.items():
+            if value:
+                t.delall(key)
+                t.add(frame(encoding=3, text=[value]))
+        if art:
+            t.delall("APIC")
+            t.add(APIC(encoding=3, mime="image/jpeg", type=3, desc="Cover", data=art))
+    else:
+        raise ValueError("unsupported tag format")
+
+
+def _found_split(found: Found) -> Split:
+    return Split(found.artist, found.track, found.album)
+
+
+def _written(tags: Tags | None, found: Found) -> bool:
+    """`tags` read back after writing `found`."""
+    return (
+        tags is not None
+        and tags.artists == [found.artist]
+        and tags.title == found.track
+        and tags.album == found.album
+        and tags.album_artist == (found.album_artist if found.album else "")
+    )
 
 
 def _open(path: str) -> Any:
@@ -296,7 +390,55 @@ def _stem(path: str) -> str:
     return os.path.splitext(os.path.basename(path))[0]
 
 
-def plan_file(path: str, folder: str, root: str, opener=_open) -> Plan:
+class Online:
+    """iTunes lookups for retag: on Apple's rate limit wait a minute and try
+    again; after RATE_LIMIT_STRIKES in a row stop looking up."""
+
+    RATE_LIMIT_WAIT = 60.0
+    RATE_LIMIT_STRIKES = 2
+
+    def __init__(self, lookup: Lookup | None = None, sleep=time.sleep) -> None:
+        self.lookup = lookup or Lookup()
+        self.sleep = sleep
+        self.stopped = ""
+
+    def find(self, video: str, channel: str, duration: float | None) -> tuple[Found | None, str]:
+        strikes = 0
+        while not self.stopped:
+            try:
+                return self.lookup.find(video, channel, duration)
+            except RateLimited as exc:
+                strikes += 1
+                if strikes >= self.RATE_LIMIT_STRIKES:
+                    self.stopped = f"stopped: Apple's rate limit ({exc})"
+                    break
+                self.sleep(self.RATE_LIMIT_WAIT)
+            except LookupFailed as exc:
+                return None, f"lookup failed: {exc}"
+        return None, self.stopped
+
+
+def _duration(audio: Any) -> float | None:
+    length = getattr(getattr(audio, "info", None), "length", None)
+    return float(length) if isinstance(length, (int, float)) and length > 0 else None
+
+
+def _plan_online(p: Plan, audio: Any, tags: Tags, folder: str, stem: str, online: Online) -> None:
+    """Turn a file the title rules handle (retag or done) into an iTunes match."""
+    if p.action not in (RETAG, DONE):
+        return
+    target = p.new or _current(tags)
+    if target.album:  # a full album upload
+        return
+    found, why = online.find(video_title(stem), folder, _duration(audio))
+    if found is None:
+        p.note = f"no iTunes match: {why}"
+        return
+    p.reason = "matched on iTunes" if p.action == DONE else f"{p.reason}; matched on iTunes"
+    p.action, p.found, p.new = RETAG, found, _found_split(found)
+
+
+def plan_file(path: str, folder: str, root: str, opener=_open, online: Online | None = None) -> Plan:
     rel = os.path.relpath(path, root)
     try:
         audio = opener(path)
@@ -304,11 +446,20 @@ def plan_file(path: str, folder: str, root: str, opener=_open) -> Plan:
     except Exception as exc:  # mutagen raises many types for broken files
         return Plan(path, rel, SKIP, f"unreadable: {exc}")
     action, reason, want = classify(tags, folder, _stem(path))
-    return Plan(path, rel, action, reason, _current(tags) if tags else None, want)
+    p = Plan(path, rel, action, reason, _current(tags) if tags else None, want)
+    if online is not None and tags is not None:
+        _plan_online(p, audio, tags, folder, _stem(path), online)
+    return p
 
 
-def plan(root: str, opener=_open) -> list[Plan]:
-    return [plan_file(p, folder, root, opener) for p, folder in audio_files(root)]
+def plan(root: str, opener=_open, online: Online | None = None, progress=None) -> list[Plan]:
+    files = audio_files(root)
+    plans = []
+    for i, (p, folder) in enumerate(files, 1):
+        plans.append(plan_file(p, folder, root, opener, online))
+        if progress is not None:
+            progress(i, len(files))
+    return plans
 
 
 def temp_path(path: str) -> str:
@@ -325,7 +476,9 @@ def _fsync(path: str) -> None:
         os.close(fd)
 
 
-def retag_file(path: str, folder: str, opener=_open) -> str:
+def retag_file(
+    path: str, folder: str, opener=_open, found: Found | None = None, art: bytes | None = None
+) -> str:
     """Retag one file safely; '' on success (or nothing to do), else the error.
 
     yt-dlp's m4a files put `moov` first with 8 bytes of padding, so a longer
@@ -340,14 +493,23 @@ def retag_file(path: str, folder: str, opener=_open) -> str:
         audio = opener(tmp)
         tags = read_tags(audio)
         action, reason, want = classify(tags, folder, _stem(path))
-        if action != RETAG:
-            return "" if action == DONE else f"changed since the dry run: {reason}"
-        assert want is not None
-        set_tags(audio, want)
-        audio.save()
-        check = read_tags(opener(tmp))
-        if check is None or not _matches(check, want):
-            return "tags did not read back as written"
+        if found is not None:
+            if action not in (RETAG, DONE) or (want or _current(tags)).album:
+                return f"changed since the dry run: {reason}"
+            set_tags(audio, _found_split(found), album_artist=found.album_artist)
+            set_extras(audio, found, art)
+            audio.save()
+            if not _written(read_tags(opener(tmp)), found):
+                return "tags did not read back as written"
+        else:
+            if action != RETAG:
+                return "" if action == DONE else f"changed since the dry run: {reason}"
+            assert want is not None
+            set_tags(audio, want)
+            audio.save()
+            check = read_tags(opener(tmp))
+            if check is None or not _matches(check, want):
+                return "tags did not read back as written"
         _fsync(tmp)
         os.replace(tmp, path)
         return ""
@@ -361,17 +523,39 @@ def retag_file(path: str, folder: str, opener=_open) -> str:
                 pass
 
 
-def apply_plan(plans: Iterable[Plan], root: str, opener=_open) -> list[tuple[Plan, str]]:
+def apply_plan(
+    plans: Iterable[Plan], root: str, opener=_open, lookup: Lookup | None = None
+) -> list[tuple[Plan, str]]:
     """Retag every RETAG plan. Each file is read and classified again right
     before it is written. Returns (plan, error) for each failure."""
     failures = []
     for p in plans:
         if p.action != RETAG:
             continue
-        error = retag_file(p.path, os.path.basename(os.path.dirname(p.path)), opener)
+        art = None
+        if p.found is not None and p.found.artwork_url:
+            try:
+                art = (lookup or Lookup()).artwork(p.found.artwork_url)
+            except LookupFailed as exc:
+                failures.append((p, f"cover art download failed: {exc}"))
+                continue
+        folder = os.path.basename(os.path.dirname(p.path))
+        error = retag_file(p.path, folder, opener, p.found, art)
         if error:
             failures.append((p, error))
     return failures
+
+
+def _write_found(found: Found, out: TextIO) -> None:
+    extras = [
+        ("year", found.year),
+        ("genre", found.genre),
+        ("track", _number(found.track_no, found.track_count) if found.track_no else ""),
+        ("cover", "square album art" if found.artwork_url else ""),
+    ]
+    for name, value in extras:
+        if value:
+            out.write(f"         {name + ':':<8}{value}\n")
 
 
 def format_plans(plans: list[Plan], out: TextIO) -> None:
@@ -383,11 +567,17 @@ def format_plans(plans: list[Plan], out: TextIO) -> None:
                 for name, old, new in zip(("artist", "title", "album"), p.old, p.new):
                     if old != new:
                         out.write(f"         {name + ':':<8}{old!r} -> {new!r}\n")
+                if p.found is not None:
+                    _write_found(p.found, out)
             else:
                 out.write(f"         {p.reason}\n")
+            if p.note:
+                out.write(f"         {p.note}\n")
     counts = {a: sum(1 for p in plans if p.action == a) for a in ORDER}
+    matched = sum(1 for p in plans if p.found is not None)
+    online = f" ({matched} matched on iTunes)" if any(p.found or p.note for p in plans) else ""
     out.write(
-        f"\n{counts[RETAG]} to retag, {counts[DONE]} already done, "
+        f"\n{counts[RETAG]} to retag{online}, {counts[DONE]} already done, "
         f"{counts[KEEP]} kept as they are, {counts[SKIP]} skipped "
         f"({len(plans)} audio files)\n"
     )
@@ -409,7 +599,16 @@ def _import_mutagen() -> str:
     return ""
 
 
-def run(root: str, apply: bool, out: TextIO = sys.stdout) -> int:
+def _progress(out: TextIO):
+    def report(done: int, total: int) -> None:
+        if done == total or done % 25 == 0:
+            out.write(f"  looked up {done}/{total}\n")
+            out.flush()
+
+    return report
+
+
+def run(root: str, apply: bool, out: TextIO = sys.stdout, online: bool = False) -> int:
     err = _import_mutagen()
     if err:
         out.write(f"y2-dlp retag: {err}\n")
@@ -417,20 +616,35 @@ def run(root: str, apply: bool, out: TextIO = sys.stdout) -> int:
     if not os.path.isdir(root):
         out.write(f"y2-dlp retag: {root} not found\n")
         return 1
-    plans = plan(root)
+
+    from .workload import WorkloadLease
+
+    lookup = Lookup() if online else None
+    if lookup is not None:
+        # Minutes of network on a big card: keep the player awake meanwhile.
+        out.write(
+            "Looking files up on iTunes: about 3 s per new search (Apple allows ~20 a minute), "
+            "cached searches are instant.\n"
+        )
+        out.flush()
+        with WorkloadLease():
+            plans = plan(root, online=Online(lookup), progress=_progress(out))
+        out.write("\n")
+    else:
+        plans = plan(root)
     out.write(f"{'Retagging' if apply else 'Dry run for'} {root}\n\n")
     format_plans(plans, out)
     todo = [p for p in plans if p.action == RETAG]
     if not apply:
         if todo:
-            out.write("Nothing written. Run `y2-dlp retag --apply` to write these tags.\n")
+            again = "y2-dlp retag --online --apply" if online else "y2-dlp retag --apply"
+            out.write(f"Nothing written. Run `{again}` to write these tags.\n")
         return 0
     if not todo:
         out.write("Nothing to write.\n")
         return 0
 
     from .sdcard import WriteWindow
-    from .workload import WorkloadLease
 
     window = WriteWindow()
     ok, why = window.open()
@@ -439,7 +653,7 @@ def run(root: str, apply: bool, out: TextIO = sys.stdout) -> int:
         return 1
     try:
         with WorkloadLease():
-            failures = apply_plan(todo, root)
+            failures = apply_plan(todo, root, lookup=lookup)
             os.sync()
     finally:
         window.close()

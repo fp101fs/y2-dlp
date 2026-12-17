@@ -4,6 +4,45 @@ y2-dlp has its own version (`y2_dlp/__init__.py`, shown by `y2-dlp --version` an
 `version` in `/api/status`), independent of the Y2Linux/Y2Reborn base release it is
 built on (`1.0.0-beta.9.3.70`).
 
+## 0.2.4
+
+- **Tags and cover art are looked up on iTunes.** An ordinary upload (not
+  YouTube Music) is searched on Apple's iTunes Search API (free, no key)
+  before it is named. A confident match tags it with the real artist and
+  song name, album, album artist, year, genre, track and disc number, embeds
+  the 600x600 album cover instead of the 16:9 video frame, and files it under
+  the matched artist: "Rick - Never gonna give you up" becomes **Rick
+  Astley** / **Never Gonna Give You Up** on *Whenever You Need Somebody*
+  (1987). A result is used only if its length is within 5 s of the video's,
+  its song name is the title's (ignoring case, punctuation and version notes
+  like "(Remastered 2009)" or "feat. X"; "(Live)" or "(Remix)" on one side
+  only is a different recording) and its artist agrees with the title's (or,
+  for a title without " - ", with the channel, e.g. "RickAstleyVEVO"). The
+  original album is preferred over singles, EPs and compilations. No match,
+  no network or an Apple error: the 0.2.3 title rules' tags, as before.
+  YouTube Music tracks and full-album uploads are not looked up. Rules in
+  `y2_dlp/lookup.py`; searches are cached for 30 days in
+  `/data/y2-dlp/itunes-cache.json`. If the cover can't be fetched, yt-dlp
+  embeds the video thumbnail as before.
+- **On by default; can be turned off** in the web UI ("Tags: from title
+  only"), with `y2-dlp online-tags off`, or `"online_tags": false` in
+  `config.json`. A lookup sends the video title to Apple.
+- **`y2-dlp retag --online [--apply]`** does the same for files already on the
+  card: every y2-dlp download the title rules handle (to retag, or already
+  done, and no album yet) is looked up, matched against the file's own
+  length, and on a match gets the full tags and the square cover (written by
+  the same safe copy-and-rename). Searches are spaced ~3 s apart (Apple
+  allows ~20 a minute), so a first run over 500 songs takes ~25 minutes;
+  cached searches are instant, so `--apply` after the dry run is quick. On
+  Apple's rate limit it waits a minute, then stops looking up. Matched files
+  have an album, so later runs leave them alone. YouTube Music tracks,
+  hand-edited and non-y2-dlp files are never touched.
+- Checked on the developer's Mac with yt-dlp 2026.12.12 (the device's
+  version): a download of "Rick Astley - Never Gonna Give You Up (Official
+  Video) (4K Remaster)" was filed under `Rick Astley/` with album, year
+  1987, genre Pop, track 1/10 and a 600x600 JPEG cover. Not yet run on the
+  Y2.
+
 ## 0.2.3
 
 - **"Artist - Song" titles are split.** An ordinary upload titled like
