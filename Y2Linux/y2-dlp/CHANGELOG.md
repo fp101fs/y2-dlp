@@ -49,6 +49,12 @@ built on (`1.0.0-beta.9.3.70`).
   Palaces Burn*, ODESZA *A Moment Apart*). `--apply` wrote all 12 in 19 s
   (square covers, full-length audio intact); a dry run afterwards had nothing
   left to retag.
+- Measured on the Y2 (rootfs-only flash of this build, CI run 50030953614):
+  "Nirvana - Lithium (Official Music Video)", not on the card before, matched
+  *Nevermind* (1991, Rock, track 5/13, 600x600 cover), not the best-of
+  *Nirvana*, in 2:27 end to end. "Nirvana - In Bloom (Official Music Video)"
+  was queued over Wi-Fi and finished with USB unplugged in 2:14 (challenge
+  solve ~105 s, download and tagging ~7 s); it was written and tagged normally.
 
 ## 0.2.4
 

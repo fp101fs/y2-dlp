@@ -30,10 +30,10 @@ You need: a Mac with **Innioasis Updater.app** installed in `/Applications`
 cable, and a microSD card in the Y2. On Windows/Linux, use SP Flash Tool instead of steps 3–5
 (see [Windows / Linux](#windows--linux-sp-flash-tool-v52032)).
 
-1. **Download and verify the release** (replace `0.2.4` with the
+1. **Download and verify the release** (replace `0.2.5` with the
    [latest release](https://github.com/fp101fs/y2-dlp/releases)):
    ```bash
-   V=0.2.4
+   V=0.2.5
    gh release download y2-dlp-v$V --repo fp101fs/y2-dlp -D ./release
    cd ./release
    shasum -a 256 -c SHA256SUMS                 # expect: y2-dlp-$V-first-install.zip: OK
@@ -124,8 +124,8 @@ version, see [Versioning](#versioning)). Each one carries
 scatter files, `manifest.json`, `metadata/`, inner `SHA256SUMS`) and a `SHA256SUMS` for the zip:
 
 ```bash
-gh release download y2-dlp-v0.2.4 --repo fp101fs/y2-dlp -D ./release
-(cd ./release && shasum -a 256 -c SHA256SUMS && unzip -q y2-dlp-0.2.4-first-install.zip)
+gh release download y2-dlp-v0.2.5 --repo fp101fs/y2-dlp -D ./release
+(cd ./release && shasum -a 256 -c SHA256SUMS && unzip -q y2-dlp-0.2.5-first-install.zip)
 (cd ./release/y2-dlp-first-install && shasum -a 256 -c SHA256SUMS)
 ```
 Then flash `./release/y2-dlp-first-install` as below (`--rootfs-only` to update an installed Y2).
@@ -305,6 +305,11 @@ image's `/usr/lib/y2-dlp`.
   with an intro or a video edit didn't match ("Take On Me" 244 s vs 228.5 s on the album,
   "Africa" 271 s vs 295 s); 0.2.5's wider window for official videos matches them. An
   unplugged download over Wi-Fi was written and tagged normally.
+  Measured on the Y2 (0.2.5, rootfs-only flash): "Nirvana - Lithium (Official Music Video)"
+  matched *Nevermind* (1991, Rock, 5/13, 600x600 cover), not the 2002 best-of *Nirvana*;
+  2:27 end to end. "Nirvana - In Bloom (Official Music Video)",
+  queued over Wi-Fi and finished with USB unplugged, took 2:14 (challenge solve ~105 s,
+  download and tagging ~7 s) and was written and tagged normally.
 - **Fixing older downloads:** `y2-dlp retag` lists how files downloaded before 0.2.3 would
   be re-tagged by these rules (channel or video title as artist); `y2-dlp retag --apply`
   writes the tags (files are not moved or renamed; YouTube Music and hand-edited files are
