@@ -133,6 +133,8 @@ BR2_PACKAGE_SQLITE=y
 # On-device yt-dlp audio downloader (y2-dlp): Python 3 + QuickJS + yt-dlp zipapp.
 # Preserves all Wi-Fi (wpa_supplicant/y2-connectivity) and Bluetooth (bluez5/bluez-alsa) services above.
 BR2_PACKAGE_PYTHON3=y
+# yt-dlp embeds m4a cover art with mutagen (the ipod muxer rejects png/jpeg covers)
+BR2_PACKAGE_PYTHON_MUTAGEN=y
 BR2_PACKAGE_PYTHON3_SSL=y
 BR2_PACKAGE_PYTHON3_ZLIB=y
 BR2_PACKAGE_PYTHON3_SQLITE=y

@@ -208,6 +208,18 @@ def _js_runtime_args(cfg: Config) -> list[str]:
     return ["--js-runtimes", f"quickjs:{qjs}"]
 
 
+# Pure-Python extras pushed by install-runtime-ssh.sh (e.g. mutagen, which
+# yt-dlp uses to embed m4a cover art without ffmpeg).
+DATA_PYLIB = "/data/y2-dlp/pylib"
+
+
+def _yt_dlp_env() -> dict[str, str]:
+    env = os.environ.copy()
+    if os.path.isdir(DATA_PYLIB):
+        env["PYTHONPATH"] = os.pathsep.join(p for p in (DATA_PYLIB, env.get("PYTHONPATH", "")) if p)
+    return env
+
+
 def build_download_cmd(cfg: Config, url: str) -> list[str]:
     """Build the yt-dlp command for audio-only download to microSD."""
     out_dir = cfg.validate_output_dir(cfg.output_dir)
@@ -338,6 +350,7 @@ def run_download(
         stderr=subprocess.STDOUT,
         text=True,
         bufsize=1,
+        env=_yt_dlp_env(),
     )
     if on_spawn:
         on_spawn(proc)

@@ -60,6 +60,17 @@ else
     echo "yt-dlp $REMOTE_VER already current"
 fi
 
+# mutagen (pure Python): yt-dlp embeds m4a cover art with it instead of ffmpeg.
+PYLIB_CACHE="${TMPDIR:-/tmp}/y2-dlp-pylib"
+if [ ! -d "$PYLIB_CACHE/mutagen" ]; then
+    rm -rf "$PYLIB_CACHE" && mkdir -p "$PYLIB_CACHE/wheels"
+    python3 -m pip download --quiet --no-deps --only-binary :all: --dest "$PYLIB_CACHE/wheels" mutagen
+    python3 -m zipfile -e "$PYLIB_CACHE"/wheels/mutagen-*.whl "$PYLIB_CACHE"
+fi
+tar -C "$PYLIB_CACHE" -cf - mutagen \
+    | ssh ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "$TARGET" "rm -rf '$REMOTE_APP/pylib' && mkdir -p '$REMOTE_APP/pylib' && tar -C '$REMOTE_APP/pylib' -xf -"
+echo "Installed mutagen to $REMOTE_APP/pylib"
+
 echo "[4/5] Checking target runtime prerequisites (python3, ffmpeg, Wi-Fi/BT intact)..."
 ssh ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "$TARGET" "
     command -v python3 >/dev/null 2>&1 || {
