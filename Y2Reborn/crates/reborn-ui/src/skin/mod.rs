@@ -561,6 +561,9 @@ pub(crate) enum El {
         /// A sprite sheet: its frames side by side, or in a grid (`rows`), shown `fps` a second
         /// (Y2Reborn #141); looped, or played once from each new song (`once`).
         frames: Option<Frames>,
+        /// More sheets of the same size and layout (`then`), played after this one's frames: each
+        /// one's first frame, as `src` is the first's.
+        more: Vec<[u16; 4]>,
     },
     Text {
         b: Bx,
@@ -646,7 +649,10 @@ pub(crate) enum El {
 /// plays once from its first frame each time a new song starts and then holds its last.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Frames {
+    /// Frames in all the sheets together (`frames` in each, times the sheets).
     pub count: u16,
+    /// Frames in one sheet.
+    pub per_sheet: u16,
     pub fps: f32,
     pub columns: u16,
     pub once: bool,

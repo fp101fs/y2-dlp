@@ -1275,6 +1275,7 @@ fn the_guides_example_skins_together_use_every_part_of_the_engine() {
         include_str!("../../../../docs/skin-example/Poster/skin.json"),
         include_str!("../../../../docs/skin-example/Console/skin.json"),
         include_str!("../../../../skins/neotokyo/skin.json"),
+        include_str!("../../../../skins/walker/skin.json"),
     ];
     let mut used: std::collections::BTreeSet<String> = Default::default();
     fn walk(v: &serde_json::Value, used: &mut std::collections::BTreeSet<String>) {
@@ -2273,6 +2274,68 @@ fn cover_flow_and_lists_take_the_skins_missing_cover_and_shuffle_pictures() {
 /// A sprite sheet in a grid (`rows`) that plays once from each new song (`once`), and the
 /// `changing` time after a song starts (`change_ms`).
 #[test]
+fn a_sheet_continues_in_the_sheets_it_names_then_loops_back() {
+    let files = files()
+        .with("images/a.png", b"32x16")
+        .with("images/b.png", b"32x16")
+        .with("images/c.png", b"16x16");
+    let text = |element: &str| {
+        manifest(&format!(
+            r##"{{"now_playing": [
+              {{"type": "image", "x": 10, "y": 50, "w": 16, "h": 16, "image": "a", {element}}}
+            ]}}"##
+        ))
+        .replace(
+            r#""bar": "images/bar.png""#,
+            r#""bar": "images/bar.png", "a": "images/a.png", "b": "images/b.png", "c": "images/c.png""#,
+        )
+    };
+    let skin = compile(
+        "test",
+        &text(r#""frames": 2, "fps": 15, "then": ["b"]"#),
+        &files,
+    )
+    .unwrap();
+    let (f, more) = match &skin.layout("now_playing").unwrap()[0].el {
+        El::Picture { frames, more, .. } => (frames.expect("a sheet"), more.clone()),
+        _ => unreachable!(),
+    };
+    assert_eq!((f.count, f.per_sheet), (4, 2), "two sheets of two frames");
+    assert_eq!(more.len(), 1);
+    assert_eq!(
+        (more[0][2], more[0][3]),
+        (16, 16),
+        "one frame of the second sheet"
+    );
+    let ui = skinned(skin);
+    let tracks = library(1);
+    let mut m = model(Screen::NowPlaying);
+    m.replace_queue(tracks.clone(), 0).unwrap();
+    m.playback = PlaybackState::Playing;
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..40 {
+        let quads = ui.draw(&m, &tracks, false);
+        let src = quads
+            .iter()
+            .find(|q| q.tex == reborn_graphics::Tex::Skin && q.w == 16.)
+            .map(|q| q.src)
+            .expect("drawn");
+        seen.insert([src[0], src[1]]);
+        std::thread::sleep(std::time::Duration::from_millis(17));
+    }
+    assert_eq!(seen.len(), 4, "every frame of both sheets: {seen:?}");
+    assert!(ui.animating());
+    for (element, problem) in [
+        (r#""then": ["b"]"#, "\"then\" needs \"frames\""),
+        (r#""frames": 2, "then": ["c"]"#, "not 32 x 16 like"),
+        (r#""frames": 2, "then": ["nope"]"#, "nope"),
+    ] {
+        let err = compile("test", &text(element), &files).unwrap_err();
+        assert!(err.contains(problem), "{element}: {err}");
+    }
+}
+
+#[test]
 fn a_once_sheet_in_a_grid_plays_from_each_new_song_and_holds_its_last_frame() {
     let sheet = files().with("images/arm.png", b"64x32");
     let text = manifest(
@@ -2406,9 +2469,9 @@ fn a_tilted_cover_lies_flat_with_its_near_edge_wider() {
 /// The record-player skins (Mecha-DJ, Neo-Tokyo Jukebox) load from their real files: every picture
 /// fits the atlas, every name is known, and no text is unreadable.
 #[test]
-fn the_record_player_skins_load_cleanly_from_their_files() {
+fn the_new_picture_skins_load_cleanly_from_their_files() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skins");
-    for id in ["mecha-dj", "neotokyo"] {
+    for id in ["mecha-dj", "neotokyo", "walker"] {
         let dir = root.join(id);
         let text = std::fs::read_to_string(dir.join("skin.json")).unwrap();
         let value: serde_json::Value = serde_json::from_str(&text).unwrap();

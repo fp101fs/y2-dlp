@@ -1238,10 +1238,16 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
             slice,
             tint,
             frames,
+            more,
         } => {
             let mut src = *src;
             if let Some(f) = frames {
                 let frame = sheet_frame(c, s.ui, f);
+                let sheet = usize::from(frame / f.per_sheet);
+                let frame = frame % f.per_sheet;
+                if sheet > 0 {
+                    src = more.get(sheet - 1).copied().unwrap_or(src);
+                }
                 src[0] += src[2] * (frame % f.columns);
                 src[1] += src[3] * (frame / f.columns);
             }

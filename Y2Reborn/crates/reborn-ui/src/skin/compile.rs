@@ -136,6 +136,7 @@ struct Spec {
     scroll: Option<bool>,
     pan: Option<bool>,
     once: Option<String>,
+    then: Option<Vec<String>>,
     tilt: Option<f32>,
     /// Fields this Reborn does not know (warned about, then left out).
     #[serde(flatten)]
@@ -218,7 +219,7 @@ pub(super) fn fields(kind: &str) -> Option<&'static [&'static str]> {
         "rect" => &["x", "y", "w", "h", "color", "radius", "stroke"],
         "gradient" => &["x", "y", "w", "h", "top", "bottom"],
         "image" => &[
-            "x", "y", "w", "h", "image", "slice", "tint", "frames", "fps", "rows", "once",
+            "x", "y", "w", "h", "image", "slice", "tint", "frames", "fps", "rows", "once", "then",
         ],
         "text" => &[
             "x",
@@ -609,7 +610,11 @@ impl Compiler<'_> {
             "image" => {
                 let name = required(&e.image, "image")?;
                 let mut src = self.picture(&name, &at)?;
+                let mut more = vec![];
                 let frames = match e.frames {
+                    None if e.then.is_some() => {
+                        return Err(format!("{at}: \"then\" needs \"frames\""))
+                    }
                     None if e.fps.is_some() => {
                         return Err(format!("{at}: \"fps\" needs \"frames\""))
                     }
@@ -658,11 +663,26 @@ impl Compiler<'_> {
                         if !(0.5..=MAX_FPS).contains(&fps) {
                             return Err(format!("{at}: \"fps\" is 0.5 to {MAX_FPS}"));
                         }
+                        let then = e.then.as_deref().unwrap_or_default();
+                        if then.len() > MAX_THEN {
+                            return Err(format!("{at}: \"then\" is at most {MAX_THEN} pictures"));
+                        }
+                        for next in then {
+                            let s = self.picture(next, &at)?;
+                            if s[2..] != src[2..] {
+                                return Err(format!(
+                                    "{at}: \"{next}\" is {} x {}, not {} x {} like \"{name}\"",
+                                    s[2], s[3], src[2], src[3]
+                                ));
+                            }
+                            more.push([s[0], s[1], s[2] / columns, s[3] / rows]);
+                        }
                         // The picture is one frame; the drawing steps along the sheet.
                         src[2] /= columns;
                         src[3] /= rows;
                         Some(Frames {
-                            count: n,
+                            count: n * (1 + then.len() as u16),
+                            per_sheet: n,
                             fps,
                             columns,
                             once,
@@ -678,6 +698,7 @@ impl Compiler<'_> {
                         None => Paint::Fixed(0xFFFF_FFFF),
                     },
                     frames,
+                    more,
                 }
             }
             "text" => {
@@ -1003,6 +1024,8 @@ impl Compiler<'_> {
 
 /// The fastest a sprite sheet steps: the calm redraw rate, which costs no more than the wave.
 pub(super) const MAX_FPS: f32 = 15.;
+/// Sheets an animation may continue in (`then`) after its first.
+pub(super) const MAX_THEN: usize = 15;
 
 /// Where an element turns when the skin names no `origin`: its middle; a group or part about its
 /// corner (it has no size of its own).
