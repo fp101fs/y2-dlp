@@ -2,9 +2,9 @@
 //! through `Files`, so the caller owns reading, path containment and decoding.
 use super::{
     atlas, screen_flag, Align, ArtSource, Band, Bx, Case, Cond, El, Files, FillMode, FontRef,
-    IconRef, IndicatorLook, Level, ListSource, NativePart, Node, Paint, Palette, Scroll, Seg, Skin,
-    Sliced, Turn, FLAGS, FONT_FILE_MAX, FORMAT, LAYOUTS, MANIFEST, MAX_ELEMENTS, MAX_FONTS,
-    MAX_PICTURES, PICTURE_MAX, TOKENS, VARS,
+    Frames, IconRef, IndicatorLook, Level, ListSource, NativePart, Node, Paint, Palette, Scroll,
+    Seg, Skin, Sliced, Turn, FLAGS, FONT_FILE_MAX, FORMAT, LAYOUTS, MANIFEST, MAX_ELEMENTS,
+    MAX_FONTS, MAX_PICTURES, PICTURE_MAX, TOKENS, VARS,
 };
 use crate::{canvas::Icon, text::Face};
 use serde::Deserialize;
@@ -50,6 +50,9 @@ struct Manifest {
     /// Reborn's icons drawn with the skin's pictures: icon name to a name in `images` (#164).
     #[serde(default)]
     icons: BTreeMap<String, String>,
+    /// Milliseconds the `changing` condition holds after a new song starts (500 to 6000).
+    #[serde(default)]
+    change_ms: Option<f32>,
     #[serde(flatten)]
     unknown: BTreeMap<String, serde::de::IgnoredAny>,
 }
@@ -132,6 +135,8 @@ struct Spec {
     fill_mode: Option<String>,
     scroll: Option<bool>,
     pan: Option<bool>,
+    once: Option<String>,
+    tilt: Option<f32>,
     /// Fields this Reborn does not know (warned about, then left out).
     #[serde(flatten)]
     unknown: BTreeMap<String, serde::de::IgnoredAny>,
@@ -200,7 +205,9 @@ impl Spec {
             fps,
             scroll,
             pan,
-            fill_mode
+            fill_mode,
+            once,
+            tilt
         )
     }
 }
@@ -211,7 +218,7 @@ pub(super) fn fields(kind: &str) -> Option<&'static [&'static str]> {
         "rect" => &["x", "y", "w", "h", "color", "radius", "stroke"],
         "gradient" => &["x", "y", "w", "h", "top", "bottom"],
         "image" => &[
-            "x", "y", "w", "h", "image", "slice", "tint", "frames", "fps",
+            "x", "y", "w", "h", "image", "slice", "tint", "frames", "fps", "rows", "once",
         ],
         "text" => &[
             "x",
@@ -246,7 +253,7 @@ pub(super) fn fields(kind: &str) -> Option<&'static [&'static str]> {
             "slice",
             "fill_mode",
         ],
-        "art" => &["x", "y", "size", "source", "radius", "spin", "pan"],
+        "art" => &["x", "y", "size", "source", "radius", "spin", "pan", "tilt"],
         "list" => &[
             "x",
             "y",
@@ -606,18 +613,44 @@ impl Compiler<'_> {
                     None if e.fps.is_some() => {
                         return Err(format!("{at}: \"fps\" needs \"frames\""))
                     }
+                    None if e.rows.is_some() => {
+                        return Err(format!("{at}: \"rows\" needs \"frames\""))
+                    }
+                    None if e.once.is_some() => {
+                        return Err(format!("{at}: \"once\" needs \"frames\""))
+                    }
                     None => None,
                     Some(n) => {
                         if !(2. ..=64.).contains(&n) || n.fract() != 0. {
                             return Err(format!("{at}: \"frames\" is 2 to 64"));
                         }
                         let n = n as u16;
-                        if src[2] % n != 0 {
+                        let rows = num(e.rows, "rows", Some(1.))?;
+                        if !(1. ..=f32::from(n)).contains(&rows) || rows.fract() != 0. {
+                            return Err(format!("{at}: \"rows\" is 1 to {n}"));
+                        }
+                        let rows = rows as u16;
+                        let columns = n.div_ceil(rows);
+                        if rows == 1 && src[2] % n != 0 {
                             return Err(format!(
                                 "{at}: \"{name}\" is {} wide, not {n} frames of equal width",
                                 src[2]
                             ));
                         }
+                        if src[2] % columns != 0 || src[3] % rows != 0 {
+                            return Err(format!(
+                                "{at}: \"{name}\" is {} x {}, not {columns} x {rows} frames of \
+                                 equal size",
+                                src[2], src[3]
+                            ));
+                        }
+                        let once = match e.once.as_deref() {
+                            None => false,
+                            Some("track_change") => true,
+                            Some(other) => {
+                                return Err(format!("{at}: once \"{other}\" is track_change"))
+                            }
+                        };
                         if e.slice.is_some() {
                             return Err(format!("{at}: a sprite sheet cannot be sliced"));
                         }
@@ -626,8 +659,14 @@ impl Compiler<'_> {
                             return Err(format!("{at}: \"fps\" is 0.5 to {MAX_FPS}"));
                         }
                         // The picture is one frame; the drawing steps along the sheet.
-                        src[2] /= n;
-                        Some((n, fps))
+                        src[2] /= columns;
+                        src[3] /= rows;
+                        Some(Frames {
+                            count: n,
+                            fps,
+                            columns,
+                            once,
+                        })
                     }
                 };
                 El::Picture {
@@ -794,6 +833,11 @@ impl Compiler<'_> {
                         }
                     },
                     pan: e.pan.unwrap_or(false),
+                    tilt: match e.tilt {
+                        None => 0.,
+                        Some(t) if t.is_finite() && (0. ..=80.).contains(&t) => t.to_radians(),
+                        Some(_) => return Err(format!("{at}: \"tilt\" is 0 to 80 degrees")),
+                    },
                     radius: num(e.radius, "radius", Some(0.))?.clamp(0., 180.),
                     spin: match e.spin {
                         None => 0.,
@@ -1176,6 +1220,11 @@ pub fn compile(id: &str, text: &str, files: &dyn Files) -> Result<Skin, String> 
             warnings.push(format!("part \"{name}\" is never used"));
         }
     }
+    let change_ms = match manifest.change_ms {
+        None => 2000,
+        Some(ms) if ms.is_finite() && (500. ..=6000.).contains(&ms) => ms.round() as u32,
+        Some(_) => return Err("change_ms is 500 to 6000".into()),
+    };
     Ok(Skin {
         id: id.to_owned(),
         name: clip(manifest.name.trim(), 40),
@@ -1187,6 +1236,7 @@ pub fn compile(id: &str, text: &str, files: &dyn Files) -> Result<Skin, String> 
         no_cover,
         play_all,
         shuffle_all,
+        change_ms,
         atlas: atlas.rgba,
         atlas_width: atlas.width,
         atlas_height: atlas.height,

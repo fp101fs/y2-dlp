@@ -1268,10 +1268,13 @@ fn the_guides_example_skins_together_use_every_part_of_the_engine() {
     // docs/skins.md teaches with Ember, Poster and Console. Between them they show every element
     // field, text value, condition and fixed value, so a skin maker can see each one at work; a
     // feature added to the engine belongs in one of them too.
+    // The shipped Neo-Tokyo Jukebox shows the record player's parts: grid and once sprite sheets,
+    // a tilted cover and the `changing` condition.
     let examples = [
         include_str!("../../../../docs/skin-example/Ember/skin.json"),
         include_str!("../../../../docs/skin-example/Poster/skin.json"),
         include_str!("../../../../docs/skin-example/Console/skin.json"),
+        include_str!("../../../../skins/neotokyo/skin.json"),
     ];
     let mut used: std::collections::BTreeSet<String> = Default::default();
     fn walk(v: &serde_json::Value, used: &mut std::collections::BTreeSet<String>) {
@@ -2265,4 +2268,161 @@ fn cover_flow_and_lists_take_the_skins_missing_cover_and_shuffle_pictures() {
         0,
         "after a library change every cover is looked for again"
     );
+}
+
+/// A sprite sheet in a grid (`rows`) that plays once from each new song (`once`), and the
+/// `changing` time after a song starts (`change_ms`).
+#[test]
+fn a_once_sheet_in_a_grid_plays_from_each_new_song_and_holds_its_last_frame() {
+    let sheet = files().with("images/arm.png", b"64x32");
+    let text = manifest(
+        r##"{"now_playing": [
+          {"type": "image", "x": 10, "y": 50, "w": 16, "h": 16, "image": "arm", "frames": 8, "rows": 2, "fps": 15, "once": "track_change"},
+          {"type": "rect", "x": 200, "y": 200, "w": 7, "h": 7, "color": "#FF0000", "if": "changing"}
+        ]}"##,
+    )
+    .replace(
+        r#""bar": "images/bar.png""#,
+        r#""bar": "images/bar.png", "arm": "images/arm.png""#,
+    )
+    .replace(r#""format": 1,"#, r#""format": 1, "change_ms": 600,"#);
+    let skin = compile("test", &text, &sheet).unwrap();
+    assert!(
+        !skin.warnings.iter().any(|w| w.contains("newer Reborn")),
+        "{:?}",
+        skin.warnings
+    );
+    assert_eq!(skin.change_ms, 600);
+    let ui = skinned(skin);
+    let tracks = library(2);
+    let mut m = model(Screen::NowPlaying);
+    m.replace_queue(tracks.clone(), 0).unwrap();
+    m.playback = PlaybackState::Playing;
+    let frame = |ui: &Ui, m: &AppModel| {
+        let quads = ui.draw(m, &tracks, false);
+        let src = quads
+            .iter()
+            .find(|q| q.tex == reborn_graphics::Tex::Skin && q.w == 16.)
+            .map(|q| q.src)
+            .expect("drawn");
+        let changing = !coloured(&quads, 0xFF00_00FF).is_empty();
+        (src, changing)
+    };
+    // The song found at the first frame started long ago: the last frame, bottom right, held.
+    let (first, changing) = frame(&ui, &m);
+    assert_eq!(
+        (first[2], first[3]),
+        (16, 16),
+        "one frame of the 4 x 2 grid"
+    );
+    let origin = [first[0] - 48, first[1] - 16];
+    assert!(!changing);
+    assert!(!ui.animating(), "a held frame needs no redraws");
+    // A new song: from the first frame, along the rows, then held again.
+    m.queue_position = 1;
+    let (src, changing) = frame(&ui, &m);
+    assert_eq!([src[0], src[1]], origin, "starts at its first frame");
+    assert!(changing && ui.animating());
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..50 {
+        let (src, _) = frame(&ui, &m);
+        seen.insert((src[0] - origin[0], src[1] - origin[1]));
+        std::thread::sleep(std::time::Duration::from_millis(17));
+    }
+    assert!(
+        seen.contains(&(0, 16)),
+        "it reaches the second row: {seen:?}"
+    );
+    let (last, changing) = frame(&ui, &m);
+    assert_eq!(last, first, "back to its last frame, held");
+    assert!(!changing, "change_ms is over");
+    assert!(!ui.animating());
+    for (images, element, problem) in [
+        ("64x32", r#""frames": 8, "rows": 3"#, "not 3 x 3 frames"),
+        ("64x32", r#""rows": 2"#, "\"rows\" needs \"frames\""),
+        ("64x32", r#""frames": 8, "rows": 9"#, "\"rows\" is 1 to 8"),
+        (
+            "64x32",
+            r#""frames": 8, "rows": 2, "once": "boot""#,
+            "is track_change",
+        ),
+        (
+            "64x32",
+            r#""once": "track_change""#,
+            "\"once\" needs \"frames\"",
+        ),
+    ] {
+        let files = files().with("images/arm.png", images.as_bytes());
+        let text = manifest(&format!(
+            r##"{{"now_playing": [{{"type": "image", "w": 16, "h": 16, "image": "arm", {element}}}]}}"##
+        ))
+        .replace(
+            r#""bar": "images/bar.png""#,
+            r#""bar": "images/bar.png", "arm": "images/arm.png""#,
+        );
+        let error = compile("test", &text, &files).unwrap_err();
+        assert!(error.contains(problem), "{error}");
+    }
+    let text = manifest(r#"{}"#).replace(r#""format": 1,"#, r#""format": 1, "change_ms": 9000,"#);
+    assert!(compile("test", &text, &files())
+        .unwrap_err()
+        .contains("change_ms is 500 to 6000"));
+}
+
+/// A cover laid flat (`tilt`): squashed to an ellipse in its box, the near edge wider.
+#[test]
+fn a_tilted_cover_lies_flat_with_its_near_edge_wider() {
+    let skin = compile_test(
+        r##"{"now_playing": [{"type": "art", "x": 100, "y": 50, "size": 160, "radius": 80, "spin": 33.3, "tilt": 60}]}"##,
+    )
+    .unwrap();
+    let ui = skinned(skin);
+    let tracks = library(1);
+    let mut m = model(Screen::NowPlaying);
+    m.replace_queue(tracks.clone(), 0).unwrap();
+    let quads = ui.draw(&m, &tracks, true);
+    let art = quads
+        .iter()
+        .find(|q| q.tex == reborn_graphics::Tex::Art)
+        .expect("the cover");
+    let w = art.warp.expect("laid flat").corners;
+    let top = w[1][0] - w[0][0];
+    let bottom = w[2][0] - w[3][0];
+    assert!(bottom > top * 1.05, "near edge wider: {w:?}");
+    let height = w[3][1] - w[0][1];
+    assert!(
+        height < 160. * 0.6 && height > 160. * 0.4,
+        "squashed: {height}"
+    );
+    // Centred in its box.
+    let middle = (w[0][1] + w[3][1]) / 2.;
+    assert!((middle - 130.).abs() < 8., "{middle}");
+    assert!(
+        trouble(r##"{"now_playing": [{"type": "art", "size": 10, "tilt": 85}]}"##)
+            .contains("\"tilt\" is 0 to 80")
+    );
+}
+
+/// The record-player skins (Mecha-DJ, Neo-Tokyo Jukebox) load from their real files: every picture
+/// fits the atlas, every name is known, and no text is unreadable.
+#[test]
+fn the_record_player_skins_load_cleanly_from_their_files() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skins");
+    for id in ["mecha-dj", "neotokyo"] {
+        let dir = root.join(id);
+        let text = std::fs::read_to_string(dir.join("skin.json")).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let mut files = Mem::default();
+        for file in value["images"].as_object().unwrap().values() {
+            let name = file.as_str().unwrap();
+            files = files.with(name, &std::fs::read(dir.join(name)).unwrap());
+        }
+        let skin = compile(id, &text, &files).unwrap_or_else(|e| panic!("{id}: {e}"));
+        assert!(
+            !skin.warnings.iter().any(|w| w.contains("newer Reborn")),
+            "{id}: {:?}",
+            skin.warnings
+        );
+        assert!(skin.layout("now_playing").is_some(), "{id}");
+    }
 }

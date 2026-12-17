@@ -255,6 +255,7 @@ from them. Their files are free to use (CC0); the fonts keep their own free lice
 | --- | --- | --- |
 | [**Ember**](https://github.com/SchulzCode/Y2Reborn/tree/main/docs/skin-example/Ember) | warm and calm, close to Reborn's own layout | the basics, as in the steps above: palette, parts, lists, a font, a stretched picture, Cover Flow, a turned badge (`angle`, `origin`), a little record that spins (`spin`), bass, mid and treble meters, an icon for the output |
 | [**Poster**](https://github.com/SchulzCode/Y2Reborn/tree/main/docs/skin-example/Poster) | the cover fills the screen, big capital letters, colours follow the cover | your own Home screen, layouts for single screens (Artists, Up Next), fades over the cover, toggles and checkmarks drawn yourself, empty lists, groups, a progress bar with a knob, live radio, toasts and the volume, placed by the screen under it (`screen_now_playing`) |
+| [**Neo-Tokyo Jukebox**](../skins/neotokyo) (shipped) | a pre-rendered 3D room: robotic jukebox, record stack, turntable | a cover laid flat on a turntable (`tilt`) that spins, a sprite sheet in a grid (`rows`), a robot arm that plays once per song (`once`) and the `changing` time, level bars as neon tubes and speaker rings; its pictures come from `tools/assets/make_neotokyo_images.py` |
 | [**Console**](https://github.com/SchulzCode/Y2Reborn/tree/main/docs/skin-example/Console) | a pocket game console from pictures and a pixel font | a full-screen background picture, window frames and bars made of pictures, a vertical volume bar, tinted pictures, menus and questions (also the red "danger" kind), pages with facts, the brightness bar, the keyboard and equalizer, one row template for every state, a sprite sheet that blinks, a tiled progress bar, a volume line upright for the buttons and across, revealed, for the wheel, its own Wi-Fi icon and missing cover, a VU meter (`level`), the computer icon (`usb`), Play All rows in the accent |
 
 ![Poster: Now Playing, Home, Artists and a radio station](images/skin-guide-poster.png)
@@ -438,7 +439,8 @@ skin. `rebornctl theme` and the preview tool list them all. Everything else in t
 ```
 
 Only `format` (always `1`) and `name` are required. File paths are relative to the skin's folder, use `/`, and must
-stay inside the folder.
+stay inside the folder. `"change_ms"` (500 to 6000, default 2000) is how long the `changing` condition holds after a
+new song starts: match it to a `"once"` sprite sheet's length so a picture can step in exactly as it ends.
 
 ### Palette
 
@@ -495,9 +497,17 @@ All rows (`art` with `source` `row`); without them those rows have no cover, as 
 **Animated pictures:** put the frames of a little animation side by side in one picture (a sprite sheet) and give
 the `image` element `"frames"` (2 to 64, the picture's width divided by it must be whole) and `"fps"` (frames a
 second, 0.5 to 15, default 8). The whole sheet is one picture, so it too must fit 480 x 360: four frames of 120
-pixels (480 wide) fit, eight do not; use smaller frames or fewer of them. The frames loop for as long as the element is on screen, for example
+pixels (480 wide) fit, eight do not; use smaller frames or fewer of them, or a grid: `"rows"` (1 to `frames`) reads
+the sheet left to right, top to bottom, so `"frames": 16, "rows": 4` is four rows of four frames (the sheet's
+width must divide by the columns and its height by the rows). The frames loop for as long as the element is on screen, for example
 `"if": "playing"` for a turning record. Use them sparingly: while one is on screen the player redraws the screen
 up to 15 times a second, which uses some battery, as the wave on Reborn's own Now Playing does.
+
+**Once per song:** `"once": "track_change"` plays the sheet once from its first frame each time a new song starts,
+then holds its last frame (also before any song has started); the screen only redraws while it moves. Together with
+the `changing` condition (true for `"change_ms"` after the song starts) a skin can stage a little scene: Neo-Tokyo
+Jukebox's robot arm carries a record to the turntable while the cover is hidden with `"if": "!changing"`, and its
+`change_ms` is the time the arm's last frame appears (frames − 1, divided by fps).
 
 ### Screens
 
@@ -535,11 +545,11 @@ row, a `group` or a `part` they count from that row's or group's corner.
 | --- | --- | --- |
 | `rect` | `x y w h color` · `radius` · `stroke` (1–3: outline only) | a rectangle |
 | `gradient` | `x y w h top bottom` | a rectangle fading from the `top` colour to `bottom` |
-| `image` | `x y w h image` · `slice [left, top, right, bottom]` · `tint` · `frames` `fps` | a picture from `images`; `tint` multiplies a colour in (a white picture becomes exactly that colour); `frames` and `fps` animate a sprite sheet ([pictures](#pictures)) |
+| `image` | `x y w h image` · `slice [left, top, right, bottom]` · `tint` · `frames` `fps` `rows` `once` | a picture from `images`; `tint` multiplies a colour in (a white picture becomes exactly that colour); `frames` and `fps` animate a sprite sheet, `rows` reads it as a grid, `once` (`"track_change"`) plays it once from each new song ([pictures](#pictures)) |
 | `text` | `x y w h text` · `font` (default `R15`) · `color` (default `text`) · `align` (`left`, `center`, `right`) · `lines` (1–6) · `line_height` · `tracking` (letter spacing) · `case` (`upper`, `lower`) · `scroll` (true: one line too long for its box moves instead of being cut) | text, cut with "…" when too long; one line is centred in `h`, several start at `y` when `h` is 0. With `scroll` a line that does not fit rests at its start for two seconds, slides left until its start comes round again, and rests again; it starts over whenever it is new on screen (another song, another highlighted row). Put it on a title or on a `focused` row's label: the screen redraws while it moves |
 | `icon` | `x y size icon` · `color` | one of the [icons](#icons) |
 | `bar` | `x y w h value` · `track` `fill` (colours) or `track_image` `fill_image` (+ `slice`) · `fill_mode` · `radius` · `vertical` · `knob` (colour) `knob_radius` | a bar for `value` `progress`, `volume`, `battery`, `brightness` or the music as heard, like a VU meter: `level` (the loudest), `level_bass`, `level_mid`, `level_high` (rise at once, fall back slowly, empty while nothing plays; the screen redraws while music is heard, so give a meter `"if": "playing"`); `fill_mode` says how `fill_image` covers the filled part: `stretch` (default, `slice` keeps its edges), `reveal` (the picture spans the whole bar and shows as far as the value, like a word written out as the song plays) or `tile` (repeated at its own shape, scaled to the bar's thickness); with `reveal` and `tile`, `slice` is for `track_image` only |
-| `art` | `x y size` (at most 360) · `source` (`current`: the cover playing, a station's logo; `focused`: the highlighted row's cover, or the one playing when that row has none; `row`: inside list rows) · `radius` (half the size: a round cover) · `spin` (turns a minute, -120 to 120; `current` only) · `pan` (true: a closer view that drifts slowly across the cover) | a cover; with `spin` it turns like a record, by the song's position: it stops when paused and turns back when you rewind. A station keeps still. With `pan` four fifths of the cover fill the box and wander about it, as a slideshow pans a photo; the screen redraws while it does |
+| `art` | `x y size` (at most 360) · `source` (`current`: the cover playing, a station's logo; `focused`: the highlighted row's cover, or the one playing when that row has none; `row`: inside list rows) · `radius` (half the size: a round cover) · `spin` (turns a minute, -120 to 120; `current` only) · `pan` (true: a closer view that drifts slowly across the cover) · `tilt` (0 to 80 degrees) | a cover; with `spin` it turns like a record, by the song's position: it stops when paused and turns back when you rewind. A station keeps still. With `pan` four fifths of the cover fill the box and wander about it, as a slideshow pans a photo; the screen redraws while it does. With `tilt` the cover lies flat, seen from above the front: squashed to `cos(tilt)` of its height and centred in its box, its near (bottom) edge a little wider, as by a camera five box widths away (a point `dx, dy` from the box's middle lands at `dx·s, dy·cos(tilt)·s` with `s = 5w / (5w − dy·sin(tilt))`); it still spins in place. A round cover's corners are rounded off in the palette's `bg`: lay it on a picture of that colour |
 | `list` | `x y w rows row_height row` · `focused` · `source` (`rows`, `facts`, `sheet`) · `scrollbar {x, w, track, thumb}` | the screen's list: `rows` its rows, `facts` a page's label and value pairs, `sheet` the choices of a menu or question |
 | `group` | `elements` · `x y` | its elements, moved by `x y` |
 | `part` | `name` · `x y` | a part from `parts`, moved by `x y` |
@@ -591,7 +601,7 @@ Write these in curly braces inside `text`, for example `"{artist} · {album}"`.
 
 | Where | Names |
 | --- | --- |
-| Playback | `playing` `paused` `has_track` `has_art` `live` (a radio station plays) `favorite` (the song is in Favorites) `shuffle` `shuffle_albums` `repeat` `repeat_one` `eq` `gapless` `crossfade` `normalise` `sleep` |
+| Playback | `playing` `paused` `has_track` `has_art` `live` (a radio station plays) `favorite` (the song is in Favorites) `shuffle` `shuffle_albums` `repeat` `repeat_one` `eq` `gapless` `crossfade` `normalise` `sleep` `changing` (a new song started less than `change_ms` ago) |
 | Player | `charging` `battery_low` `bluetooth` `bluetooth_connected` `wifi` `wifi_connected` `has_clock` `usb` (a computer is attached and sees the files) `usb_copying` (it is copying) |
 | Output | `output_headphones` `output_speaker` `output_bluetooth`: where the sound goes, as `{output}` names it |
 | Screen | `back` (not Home) `empty` (an empty list) `has_status` `has_title` `has_body` `has_action` `has_facts` `interactive` `error` (an error toast) `danger` (a question that deletes or resets) |

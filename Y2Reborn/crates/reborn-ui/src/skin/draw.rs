@@ -2,8 +2,9 @@
 //! recolours Reborn's own drawing for the screens a skin leaves to Reborn.
 use super::{
     atlas::{Font, Glyph},
-    Align, ArtSource, Band, Bx, Case, El, FillMode, Flag, FontRef, IconRef, IndicatorLook, Level,
-    ListSource, NativePart, Node, Paint, Palette, Scroll, Seg, Skin, Sliced, Turn, Var, LAYOUTS,
+    Align, ArtSource, Band, Bx, Case, El, FillMode, Flag, FontRef, Frames, IconRef, IndicatorLook,
+    Level, ListSource, NativePart, Node, Paint, Palette, Scroll, Seg, Skin, Sliced, Turn, Var,
+    LAYOUTS,
 };
 use crate::{
     canvas::{Canvas, Icon, Moving},
@@ -203,7 +204,14 @@ impl Scene<'_> {
             Flag::ShuffleAll => {
                 row.is_some_and(|r| header_row(r.item) == Some(HeaderRow::ShuffleAll))
             }
+            Flag::Changing => self.changing(),
         }
+    }
+
+    /// A new song started less than the skin's `change_ms` ago.
+    fn changing(&self) -> bool {
+        self.m.current().is_some()
+            && since_track_change(self.ui).is_some_and(|s| s * 1000. < self.skin.change_ms as f32)
     }
 
     /// The skin's picture for a Play All or Shuffle All row (`images.play_all`,
@@ -891,6 +899,15 @@ fn turn(quads: &mut [Quad], t: Turn, ox: f32, oy: f32) {
     }
     let (sin, cos) = t.angle.sin_cos();
     let (cx, cy) = (t.x + ox, t.y + oy);
+    warp_quads(quads, |[x, y]| {
+        let (dx, dy) = (x - cx, y - cy);
+        [cx + dx * cos - dy * sin, cy + dx * sin + dy * cos]
+    });
+}
+
+/// Move each quad's corners through `f`: each becomes a warped quad with the same texture, its box
+/// the moved corners' bounds.
+fn warp_quads(quads: &mut [Quad], f: impl Fn([f32; 2]) -> [f32; 2]) {
     for q in quads {
         let (corners, colors) = match q.warp {
             Some(w) => (w.corners, w.colors),
@@ -904,10 +921,7 @@ fn turn(quads: &mut [Quad], t: Turn, ox: f32, oy: f32) {
                 [q.color; 4],
             ),
         };
-        let corners = corners.map(|[x, y]| {
-            let (dx, dy) = (x - cx, y - cy);
-            [cx + dx * cos - dy * sin, cy + dx * sin + dy * cos]
-        });
+        let corners = corners.map(&f);
         let xs = corners.map(|p| p[0]);
         let ys = corners.map(|p| p[1]);
         let (x0, x1) = (
@@ -921,6 +935,73 @@ fn turn(quads: &mut [Quad], t: Turn, ox: f32, oy: f32) {
         (q.x, q.y, q.w, q.h) = (x0, y0, x1 - x0, y1 - y0);
         q.warp = Some(Warp { corners, colors });
     }
+}
+
+/// Note the song now playing: a different one from the last frame's starts the `changing` time and
+/// the `once` sprite sheets. The song found at the first frame counts as started long ago.
+pub(crate) fn note_track(ui: &Ui, m: &AppModel) {
+    let key = m.current().map(|t| {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (&t.path, t.id).hash(&mut h);
+        h.finish()
+    });
+    let Some(key) = key else {
+        // Nothing playing: the next song is new.
+        ui.track_change.set(Some((0, None)));
+        return;
+    };
+    match ui.track_change.get() {
+        None => ui.track_change.set(Some((key, None))),
+        Some((last, _)) if last != key => ui.track_change.set(Some((key, Some(Instant::now())))),
+        Some(_) => {}
+    }
+}
+
+/// Seconds since the song playing started, when it started after the first frame.
+fn since_track_change(ui: &Ui) -> Option<f32> {
+    match ui.track_change.get() {
+        Some((_, Some(at))) => Some(at.elapsed().as_secs_f32()),
+        _ => None,
+    }
+}
+
+/// The frame of a sprite sheet to show now: looping on the clock, or once from the song's start,
+/// holding the last frame after (and before any song started while Reborn ran).
+fn sheet_frame(c: &mut Canvas, ui: &Ui, f: &Frames) -> u16 {
+    let last = f.count - 1;
+    if f.once {
+        return match since_track_change(ui) {
+            Some(t) => {
+                let frame = (t * f.fps) as u64;
+                if frame < u64::from(last) {
+                    c.animated = true;
+                }
+                frame.min(u64::from(last)) as u16
+            }
+            None => last,
+        };
+    }
+    c.animated = true;
+    ((clock() * f.fps) as u64 % u64::from(f.count)) as u16
+}
+
+/// Lay a cover's quads (from `start`) back by `tilt` radians about the middle of `b`, as a disc
+/// lying flat seen from above the front: rows shrink by cos(tilt) and the near half comes toward
+/// the viewer, so its edge is a little wider. The warp keeps the texture perspective-correct.
+fn tilt_art(c: &mut Canvas, start: usize, b: Bx, tilt: f32) {
+    if tilt <= 0. {
+        return;
+    }
+    let (sin, cos) = tilt.sin_cos();
+    let (cx, cy) = (b.x + b.w / 2., b.y + b.h / 2.);
+    // The camera stands five widths away.
+    let distance = b.w * 5.;
+    warp_quads(&mut c.draw[start..], |[x, y]| {
+        let (dx, dy) = (x - cx, y - cy);
+        let scale = distance / (distance - dy * sin);
+        [cx + dx * scale, cy + dy * cos * scale]
+    });
 }
 
 /// When the skin was loaded: sprite sheets step from here (#141).
@@ -1159,10 +1240,10 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
             frames,
         } => {
             let mut src = *src;
-            if let Some((n, fps)) = frames {
-                let frame = (clock() * fps) as u64 % u64::from(*n);
-                src[0] += src[2] * frame as u16;
-                c.animated = true;
+            if let Some(f) = frames {
+                let frame = sheet_frame(c, s.ui, f);
+                src[0] += src[2] * (frame % f.columns);
+                src[1] += src[3] * (frame / f.columns);
             }
             picture(c, src, *slice, at(*b, ox, oy), s.paint(*tint));
         }
@@ -1335,6 +1416,7 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
             radius,
             spin,
             pan,
+            tilt,
         } => {
             let b = at(*b, ox, oy);
             let tint = s.paint(Paint::Fixed(0xFFFF_FFFF));
@@ -1415,6 +1497,7 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
             if *spin != 0. && *source == ArtSource::Current {
                 spin_art(c, s, start, b, *spin, *radius);
             }
+            tilt_art(c, start, b, *tilt);
             if *pan {
                 pan_art(c, start);
             }
@@ -1566,6 +1649,10 @@ fn indicators(c: &mut Canvas, s: &Scene, right: f32, top: f32, look: IndicatorLo
 
 pub(crate) fn draw_layout(c: &mut Canvas, s: &Scene, layout: &[Node]) {
     let start = c.draw.len();
+    // `changing` ends by the clock: the screen is drawn again until it has.
+    if s.changing() {
+        c.animated = true;
+    }
     nodes(c, s, layout, 0., 0., None);
     let mut seen = false;
     for q in &mut c.draw[start..] {

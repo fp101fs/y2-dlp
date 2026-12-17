@@ -295,6 +295,7 @@ pub(crate) fn film_playing(m: &AppModel) -> bool {
 
 fn skinned(ui: &Ui, skin: &Skin, m: &AppModel, tracks: &[Track], has_art: bool) -> Vec<Quad> {
     ui.skin_animated.set(false);
+    skin::note_track(ui, m);
     let mut c = Canvas::new();
     c.rect(0., 0., WIDTH, HEIGHT, skin.bg());
     if matches!(

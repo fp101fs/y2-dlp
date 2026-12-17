@@ -22,7 +22,7 @@ use serde::Deserialize;
 use std::{collections::HashMap, path::PathBuf};
 
 pub use compile::{compile, relative_name};
-pub(crate) use draw::{draw_layout, remap, Scene, Sheet};
+pub(crate) use draw::{draw_layout, note_track, remap, Scene, Sheet};
 
 /// The only format version this Reborn reads.
 pub const FORMAT: u32 = 1;
@@ -381,6 +381,8 @@ pub(crate) enum Flag {
     // A list's Play All and Shuffle All rows (Y2Reborn #253).
     PlayAll,
     ShuffleAll,
+    /// A new song started less than the skin's `change_ms` ago.
+    Changing,
 }
 
 const FLAGS: &[(&str, Flag, bool)] = &[
@@ -440,6 +442,7 @@ const FLAGS: &[(&str, Flag, bool)] = &[
     ("usb_copying", Flag::UsbCopying, false),
     ("play_all", Flag::PlayAll, true),
     ("shuffle_all", Flag::ShuffleAll, true),
+    ("changing", Flag::Changing, false),
 ];
 
 /// `screen_<name>`: a screen condition for one of the screens a skin can describe (not an overlay).
@@ -555,8 +558,9 @@ pub(crate) enum El {
         src: [u16; 4],
         slice: Option<[u16; 4]>,
         tint: Paint,
-        /// A sprite sheet: `frames` pictures side by side, shown `fps` a second (Y2Reborn #141).
-        frames: Option<(u16, f32)>,
+        /// A sprite sheet: its frames side by side, or in a grid (`rows`), shown `fps` a second
+        /// (Y2Reborn #141); looped, or played once from each new song (`once`).
+        frames: Option<Frames>,
     },
     Text {
         b: Bx,
@@ -600,6 +604,9 @@ pub(crate) enum El {
         spin: f32,
         /// Drifts slowly across a closer view of the cover (`pan`).
         pan: bool,
+        /// Laid back this far (radians) as if lying flat and seen from the front (`tilt`): squashed
+        /// to an ellipse, its near edge a little wider than its far one; it still turns in place.
+        tilt: f32,
     },
     List {
         b: Bx,
@@ -633,6 +640,16 @@ pub(crate) enum El {
         /// `{flow_title}`, `{flow_artist}` and `{flow_detail}` in its own fonts (Y2Reborn #100).
         captions: bool,
     },
+}
+
+/// A sprite sheet's frames: how many, how fast, how many in a row of the sheet, and whether it
+/// plays once from its first frame each time a new song starts and then holds its last.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Frames {
+    pub count: u16,
+    pub fps: f32,
+    pub columns: u16,
+    pub once: bool,
 }
 
 /// An `indicators` element's icon size, spacing and colours.
@@ -768,6 +785,8 @@ pub struct Skin {
     /// `images.shuffle_all`, Y2Reborn #253).
     pub(crate) play_all: Option<[u16; 4]>,
     pub(crate) shuffle_all: Option<[u16; 4]>,
+    /// How long after a new song starts the `changing` condition holds, in milliseconds.
+    pub(crate) change_ms: u32,
 
     pub atlas: Vec<u8>,
     pub atlas_width: usize,
