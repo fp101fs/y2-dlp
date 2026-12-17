@@ -3,6 +3,10 @@
 ### Y2Reborn + yt-dlp
 On-device `yt-dlp` audio downloader with a native click-wheel UI and LAN Phone Drop web companion for the **Innioasis Y2** running **Y2Linux** and **Y2Reborn**.
 
+<p align="center">
+  <a href="https://y2-dlp.vercel.app/"><img src="https://img.shields.io/badge/Flash%20y2--dlp-Step--by--step%20guide%20%E2%86%92-6EA0FF?style=for-the-badge&labelColor=06070A" height="48" alt="Flash y2-dlp: step-by-step guide"></a>
+</p>
+
 <table>
   <tr>
     <td align="center"><img src="docs/screenshots/01-home.png" width="400" alt="Home"><br><sub>Home</sub></td>
