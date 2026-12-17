@@ -30,10 +30,10 @@ You need: a Mac with **Innioasis Updater.app** installed in `/Applications`
 cable, and a microSD card in the Y2. On Windows/Linux, use SP Flash Tool instead of steps 3–5
 (see [Windows / Linux](#windows--linux-sp-flash-tool-v52032)).
 
-1. **Download and verify the release** (replace `0.2.3` with the
+1. **Download and verify the release** (replace `0.2.4` with the
    [latest release](https://github.com/fp101fs/y2-dlp/releases)):
    ```bash
-   V=0.2.3
+   V=0.2.4
    gh release download y2-dlp-v$V --repo fp101fs/y2-dlp -D ./release
    cd ./release
    shasum -a 256 -c SHA256SUMS                 # expect: y2-dlp-$V-first-install.zip: OK
@@ -124,8 +124,8 @@ version, see [Versioning](#versioning)). Each one carries
 scatter files, `manifest.json`, `metadata/`, inner `SHA256SUMS`) and a `SHA256SUMS` for the zip:
 
 ```bash
-gh release download y2-dlp-v0.2.3 --repo fp101fs/y2-dlp -D ./release
-(cd ./release && shasum -a 256 -c SHA256SUMS && unzip -q y2-dlp-0.2.3-first-install.zip)
+gh release download y2-dlp-v0.2.4 --repo fp101fs/y2-dlp -D ./release
+(cd ./release && shasum -a 256 -c SHA256SUMS && unzip -q y2-dlp-0.2.4-first-install.zip)
 (cd ./release/y2-dlp-first-install && shasum -a 256 -c SHA256SUMS)
 ```
 Then flash `./release/y2-dlp-first-install` as below (`--rootfs-only` to update an installed Y2).
@@ -293,13 +293,22 @@ image's `/usr/lib/y2-dlp`.
   title rules' tags. Rules in `y2_dlp/lookup.py`, cache in `/data/y2-dlp/itunes-cache.json`.
   On by default; turn it off in the web UI, with `y2-dlp online-tags off`, or with
   `"online_tags": false` in `config.json` (a lookup sends the video title to Apple).
+  Measured on the Y2 (0.2.4): an uncached lookup adds ~1.2 s to a download (search 0.44 s,
+  600x600 cover 0.80 s); a download takes ~2.2–2.5 min end to end, almost all of it
+  YouTube's challenge solve. "Rick Astley - Never Gonna Give You Up (Official Video)" matched
+  (*Whenever You Need Somebody*, 1987, Pop, 1/10, square cover); official videos with an
+  intro or a video edit usually don't ("Take On Me" 244 s vs 228.5 s on the album, "Africa"
+  271 s vs 295 s) and keep the title rules' tags. "Official Audio" uploads match best. An
+  unplugged download over Wi-Fi was written and tagged normally.
 - **Fixing older downloads:** `y2-dlp retag` lists how files downloaded before 0.2.3 would
   be re-tagged by these rules (channel or video title as artist); `y2-dlp retag --apply`
   writes the tags (files are not moved or renamed; YouTube Music and hand-edited files are
   left alone). Then run **Scan for Music** in Reborn: its automatic scan can miss tag-only
   edits. `y2-dlp retag --online [--apply]` also looks these files up on iTunes (album, year,
   genre, track number, square cover); new searches are ~3 s apart, so ~25 min for 500 songs
-  the first time; cached ones are instant.
+  the first time; cached ones are instant. Measured on the Y2 (0.2.4) over a 23-file card:
+  dry run 56 s (2 iTunes matches, 3 full-album uploads retagged by title, 17 with no match),
+  `--apply` 9 s from the cache.
 - Useful on-device checks: `ffmpeg -hide_banner -filters | grep scale`,
   `/data/y2-dlp/y2-dlp --version`, `/data/y2-dlp/y2-dlp status`,
   `curl -s http://127.0.0.1:8080/api/status`, `y2-platform media status --json`,

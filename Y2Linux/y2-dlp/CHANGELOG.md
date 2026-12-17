@@ -40,8 +40,18 @@ built on (`1.0.0-beta.9.3.70`).
 - Checked on the developer's Mac with yt-dlp 2026.12.12 (the device's
   version): a download of "Rick Astley - Never Gonna Give You Up (Official
   Video) (4K Remaster)" was filed under `Rick Astley/` with album, year
-  1987, genre Pop, track 1/10 and a 600x600 JPEG cover. Not yet run on the
-  Y2.
+  1987, genre Pop, track 1/10 and a 600x600 JPEG cover.
+- Measured on the Y2 (rootfs-only flash of this build): an uncached lookup adds
+  ~1.2 s to a download (iTunes search 0.44 s, cover 0.80 s); downloads took
+  ~2.2–2.5 min end to end, almost all of it YouTube's challenge solve. The Rick
+  Astley video matched with the same tags and 600x600 cover as on the Mac.
+  Official videos with an intro or a video edit don't match on length ("a-ha -
+  Take On Me (Official Video)" 244 s vs 228.5 s on the album, "Toto - Africa
+  (Official HD Video)" 271 s vs 295 s) and keep the title rules' tags. The
+  Africa download ran over Wi-Fi with USB unplugged and was written normally.
+  `y2-dlp retag --online` on a 23-file card: dry run 56 s (2 matches: ODESZA
+  "A Moment Apart" and TOOL "Right In Two"; 3 full-album uploads retagged by
+  title; 17 no match), `--apply` 9 s from the cache.
 
 ## 0.2.3
 
