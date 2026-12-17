@@ -364,7 +364,7 @@ impl Runtime {
             self.log.uptime(),
             &self.log.health(),
         );
-        json!({"healthy":healthy,"health_reasons":reasons,"version":reborn_core::BUILD_LABEL,"build_id":option_env!("REBORN_BUILD_ID").unwrap_or("development"),"session":self.log.session(),"uptime_seconds":self.log.uptime(),"current_screen":self.model.screen,"screen_off":self.model.screen_off,"playback":{"state":self.model.playback,"track_id":self.model.current().map(|t|t.id),"position_ms":self.model.position_ms,"duration_ms":self.model.current().map(|t|t.duration_ms),"queue_length":self.model.queue.len(),"queue_position":self.model.queue_position,"generation":self.model.generation},"output":self.model.output,"audio":self.playback.audio_state(),"library":{"tracks_loaded":self.model.library.tracks.len(),"schema":reborn_library::SCHEMA_VERSION,"scanning":self.model.library.scanning,"last_scan":self.model.library.last_scan,"error":self.model.library.error},"wifi":self.wifi_state,"bluetooth":self.bt_state,"storage":self.model.sources,"power":self.power,"graphics":{"available":self.graphics.is_some(),"renderer":self.graphics.as_ref().map(|g|&g.info),"headless":self.headless},"decoder":{"ffmpeg":reborn_media::version(),"runtime":reborn_media::runtime_components_if_loaded()},"buffers":{"frames":self.log.metric("audio_buffer_frames"),"milliseconds":self.log.metric("audio_buffer_ms")}})
+        json!({"healthy":healthy,"health_reasons":reasons,"version":reborn_core::BUILD_LABEL,"build_id":option_env!("REBORN_BUILD_ID").unwrap_or("development"),"session":self.log.session(),"uptime_seconds":self.log.uptime(),"current_screen":self.model.screen,"screen_off":self.model.screen_off,"playback":{"state":self.model.playback,"track_id":self.model.current().map(|t|t.id),"position_ms":self.model.position_ms,"duration_ms":self.model.current().map(|t|t.duration_ms),"queue_length":self.model.queue.len(),"queue_position":self.model.queue_position,"generation":self.model.generation,"volume":self.model.settings.volume,"track":self.model.current().map(|t|json!({"id":t.id,"title":t.title,"artist":t.artist,"album":t.album,"path":t.path,"duration_ms":t.duration_ms,"radio":t.is_radio()}))},"output":self.model.output,"audio":self.playback.audio_state(),"library":{"tracks_loaded":self.model.library.tracks.len(),"schema":reborn_library::SCHEMA_VERSION,"scanning":self.model.library.scanning,"last_scan":self.model.library.last_scan,"error":self.model.library.error},"wifi":self.wifi_state,"bluetooth":self.bt_state,"storage":self.model.sources,"power":self.power,"graphics":{"available":self.graphics.is_some(),"renderer":self.graphics.as_ref().map(|g|&g.info),"headless":self.headless},"decoder":{"ffmpeg":reborn_media::version(),"runtime":reborn_media::runtime_components_if_loaded()},"buffers":{"frames":self.log.metric("audio_buffer_frames"),"milliseconds":self.log.metric("audio_buffer_ms")}})
     }
     pub(crate) fn snapshot(&self) -> Value {
         self.snapshot_with(self.status())
@@ -387,6 +387,17 @@ impl Runtime {
                     .iter()
                     .position(|t| t.id == id)
                     .ok_or("track id not in library")?;
+                self.effect(Effect::Play(index))
+            }
+            PlaybackAction::PlayPath(path) => {
+                // The companion web page plays a file it found on the card (y2-dlp).
+                let index = self
+                    .model
+                    .library
+                    .tracks
+                    .iter()
+                    .position(|t| t.path == std::path::Path::new(&path))
+                    .ok_or("path not in library")?;
                 self.effect(Effect::Play(index))
             }
             PlaybackAction::Pause => {

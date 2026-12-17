@@ -113,6 +113,8 @@ pub enum RadioAction {
 #[serde(tag = "action", content = "value", rename_all = "snake_case")]
 pub enum PlaybackAction {
     Play(i64),
+    /// Play the library song at this file path (the companion web page knows files, not ids).
+    PlayPath(String),
     Pause,
     Resume,
     Stop,
@@ -449,6 +451,17 @@ mod tests {
             )
             .is_err());
         }
+    }
+    #[test]
+    fn the_companion_plays_a_library_file_by_its_path() {
+        let r = parse(
+            br#"{"version":1,"id":9,"command":{"op":"playback","action":{"action":"play_path","value":"/media/sd/Music/a.m4a"}}}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            r.command,
+            Command::Playback { action: PlaybackAction::PlayPath(ref p) } if p == "/media/sd/Music/a.m4a"
+        ));
     }
     #[test]
     fn malformed_and_no_exec() {
