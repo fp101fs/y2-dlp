@@ -4,22 +4,28 @@ On-device `yt-dlp` audio downloader with a native click-wheel UI and LAN Phone D
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/01-home.png" width="200" alt="Home"><br><sub>Home</sub></td>
-    <td align="center"><img src="docs/screenshots/02-add-music.png" width="200" alt="Add Music"><br><sub>Add Music</sub></td>
-    <td align="center"><img src="docs/screenshots/03-search-keyboard.png" width="200" alt="Search for Music"><br><sub>Search for Music</sub></td>
-    <td align="center"><img src="docs/screenshots/04-searching.png" width="200" alt="Searching…"><br><sub>Searching…</sub></td>
+    <td align="center"><img src="docs/screenshots/01-home.png" width="400" alt="Home"><br><sub>Home</sub></td>
+    <td align="center"><img src="docs/screenshots/02-add-music.png" width="400" alt="Add Music"><br><sub>Add Music</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/05-search-results.png" width="200" alt="Search results"><br><sub>Search results</sub></td>
-    <td align="center"><img src="docs/screenshots/06-downloading.png" width="200" alt="Downloading"><br><sub>Downloading</sub></td>
-    <td align="center"><img src="docs/screenshots/07-downloads-done.png" width="200" alt="Downloads done"><br><sub>Downloads done</sub></td>
-    <td align="center"><img src="docs/screenshots/08-now-playing.png" width="200" alt="Now Playing"><br><sub>Now Playing</sub></td>
+    <td align="center"><img src="docs/screenshots/03-search-keyboard.png" width="400" alt="Search for Music"><br><sub>Search for Music</sub></td>
+    <td align="center"><img src="docs/screenshots/04-searching.png" width="400" alt="Searching…"><br><sub>Searching…</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/09-phone-drop.png" width="200" alt="Phone Drop"><br><sub>Phone Drop</sub></td>
-    <td align="center"><a href="docs/screenshots/web-phone-drop-full.png"><img src="docs/screenshots/10-web-controls.png" width="200" alt="Phone Drop on a phone"></a><br><sub>Phone Drop on a phone</sub></td>
-    <td align="center"><a href="docs/screenshots/web-phone-drop-full.png"><img src="docs/screenshots/11-web-downloads.png" width="200" alt="Phone Drop downloads"></a><br><sub>Phone Drop downloads</sub></td>
-    <td align="center"><img src="docs/screenshots/12-settings.png" width="200" alt="Settings"><br><sub>Settings</sub></td>
+    <td align="center"><img src="docs/screenshots/05-search-results.png" width="400" alt="Search results"><br><sub>Search results</sub></td>
+    <td align="center"><img src="docs/screenshots/06-downloading.png" width="400" alt="Downloading"><br><sub>Downloading</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/07-downloads-done.png" width="400" alt="Downloads done"><br><sub>Downloads done</sub></td>
+    <td align="center"><img src="docs/screenshots/08-now-playing.png" width="400" alt="Now Playing"><br><sub>Now Playing</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/09-phone-drop.png" width="400" alt="Phone Drop"><br><sub>Phone Drop</sub></td>
+    <td align="center"><a href="docs/screenshots/web-phone-drop-full.png"><img src="docs/screenshots/10-web-controls.png" width="400" alt="Phone Drop on a phone"></a><br><sub>Phone Drop on a phone</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="docs/screenshots/web-phone-drop-full.png"><img src="docs/screenshots/11-web-downloads.png" width="400" alt="Phone Drop downloads"></a><br><sub>Phone Drop downloads</sub></td>
+    <td align="center"><img src="docs/screenshots/12-settings.png" width="400" alt="Settings"><br><sub>Settings</sub></td>
   </tr>
 </table>
 
