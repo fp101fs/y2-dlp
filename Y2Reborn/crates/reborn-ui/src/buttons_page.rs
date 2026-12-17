@@ -416,10 +416,8 @@ impl Ui {
                 || self.update_run
                 || m.navigation.modal == Some(Modal::QuickMenu),
             keyboard,
-            keyboard_wheel: self
-                .keyboard
-                .as_ref()
-                .is_some_and(crate::keyboard::Keyboard::takes_wheel),
+            // Every keyboard moves its focus with the wheel.
+            keyboard_wheel: keyboard,
             station: m.current().is_some_and(Track::is_radio),
         }
     }

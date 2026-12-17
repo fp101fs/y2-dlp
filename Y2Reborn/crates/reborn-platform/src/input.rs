@@ -972,7 +972,8 @@ impl ActionRouter {
     /// The on-screen keyboard opened or closed. While it is open Back,
     /// Play/Pause, Previous and Next move the focus (up, down, left, right)
     /// as soon as they are pressed; holding Back cancels, holding Previous
-    /// or Next keeps moving; the wheel does nothing. Select is unchanged
+    /// or Next keeps moving; the wheel does nothing unless
+    /// `set_keyboard_wheel` lets it through. Select is unchanged
     /// (hold: done). Volume and Power keep their meaning.
     ///
     /// The library search's Up from the top row folds its keys into the
@@ -982,8 +983,8 @@ impl ActionRouter {
         self.context.keyboard = open;
     }
 
-    /// The open keyboard's page has results to browse (the library search,
-    /// Beta 8.32): its wheel turns are wheel turns. The buttons stay arrows.
+    /// The open keyboard takes wheel turns (every keyboard: they move its
+    /// focus key by key). The buttons stay arrows.
     pub fn set_keyboard_wheel(&mut self, browses: bool) {
         self.context.keyboard_wheel = browses;
     }

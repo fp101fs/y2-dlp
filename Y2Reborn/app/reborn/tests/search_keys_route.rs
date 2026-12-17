@@ -56,12 +56,7 @@ impl Device {
     /// One normalized event, routed as `main.rs` routes it.
     fn event(&mut self, input: NormalizedInput) -> Vec<Action> {
         self.router.set_keyboard(self.ui.keyboard.is_some());
-        self.router.set_keyboard_wheel(
-            self.ui
-                .keyboard
-                .as_ref()
-                .is_some_and(reborn_ui::keyboard::Keyboard::live),
-        );
+        self.router.set_keyboard_wheel(self.ui.keyboard.is_some());
         let event = InputEvent {
             device: "test".into(),
             input,
