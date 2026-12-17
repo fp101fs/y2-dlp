@@ -40,8 +40,9 @@ EXPECTED_LIBRARIES = {
     "libavfilter": "12.1.102", "libswresample": "7.1.102", "libswscale": "10.1.102",
 }
 # yt-dlp post-processing on device: --embed-metadata reads an ffmetadata file;
-# --embed-thumbnail converts webp -> png and attaches it (image2 / *_pipe).
-YT_DLP_DEMUXERS = {"ffmetadata", "image2", "png_pipe", "webp_pipe"}
+# --embed-thumbnail converts webp -> png and attaches it (image2 / *_pipe;
+# configure names them image_png_pipe etc., runtime lists png_pipe).
+YT_DLP_DEMUXERS = {"ffmetadata", "image2", "image_png_pipe", "image_webp_pipe"}
 EXPECTED_DEMUXERS = REQUIRED_DEMUXERS | YT_DLP_DEMUXERS
 EXPECTED_PARSERS = REQUIRED_PARSERS
 EXPECTED_FILTERS = REQUIRED_FILTERS - {"abuffer", "abuffersink"}
