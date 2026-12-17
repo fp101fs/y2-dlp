@@ -12,6 +12,10 @@
 //! row, a turn of the wheel or Search folds the keys away into the page.
 //! Cancel and a held Back leave the search, to the screen it was opened
 //! from (#51).
+//!
+//! The y2-dlp search also takes the wheel: each detent moves the focus one
+//! key in reading order (along the row, then on to the next row's first
+//! key; the last key wraps to the first).
 use crate::{
     canvas::{Canvas, Icon},
     components,
@@ -208,6 +212,33 @@ impl Keyboard {
         self.purpose == Purpose::LibrarySearch
     }
 
+    /// The y2-dlp search: wheel turns move the focus through the keys.
+    pub fn wheel_moves_focus(&self) -> bool {
+        self.purpose == Purpose::Y2DlpSearch
+    }
+
+    /// Whether the open keys want the router's wheel turns at all.
+    pub fn takes_wheel(&self) -> bool {
+        self.live() || self.wheel_moves_focus()
+    }
+
+    /// Move the focus `steps` keys in reading order, wrapping at the ends.
+    fn step(&mut self, steps: i32) {
+        let lens: Vec<usize> = self.rows().iter().map(Vec::len).collect();
+        let total = lens.iter().sum::<usize>() as i32;
+        let col = self.col.min(lens[self.row] - 1);
+        let at = lens[..self.row].iter().sum::<usize>() + col;
+        let mut to = (at as i32 + steps).rem_euclid(total) as usize;
+        for (row, &len) in lens.iter().enumerate() {
+            if to < len {
+                self.row = row;
+                self.col = to;
+                return;
+            }
+            to -= len;
+        }
+    }
+
     pub fn new(purpose: Purpose, text: impl Into<String>) -> Self {
         Self {
             purpose,
@@ -317,7 +348,7 @@ impl Keyboard {
         x + w / 2.
     }
 
-    /// One button press. Wheel turns never reach here (`ActionRouter`).
+    /// One button press, or a wheel turn where `takes_wheel` (`ActionRouter`).
     pub fn action(&mut self, action: Action) -> Outcome {
         // The Back button is the Up arrow here, as the router maps it
         // (#51: a Back of its own never reaches the open keys).
@@ -343,6 +374,14 @@ impl Keyboard {
             self.aim = None;
         }
         match action {
+            Action::WheelClockwise(n) if self.wheel_moves_focus() => {
+                self.step(i32::from(n.max(1)));
+                Outcome::Stay
+            }
+            Action::WheelCounterClockwise(n) if self.wheel_moves_focus() => {
+                self.step(-i32::from(n.max(1)));
+                Outcome::Stay
+            }
             Action::NavigateLeft | Action::NavigateRight => {
                 let len = self.rows()[self.row].len();
                 self.col = if action == Action::NavigateLeft {
@@ -812,6 +851,41 @@ mod tests {
         for &a in actions {
             k.action(a);
         }
+    }
+
+    #[test]
+    fn the_y2dlp_wheel_steps_through_the_keys_in_reading_order() {
+        let mut k = kb(Purpose::Y2DlpSearch);
+        assert!(k.takes_wheel());
+        // Along the top row, then on to the next row's first key.
+        press(&mut k, &[Action::WheelClockwise(9)]);
+        assert_eq!(k.focused(), Key::Char('p'));
+        press(&mut k, &[Action::WheelClockwise(1)]);
+        assert_eq!((k.row, k.col), (1, 0));
+        assert_eq!(k.focused(), Key::Char('a'));
+        // Back across the row break, and from the first key round to Done.
+        press(&mut k, &[Action::WheelCounterClockwise(1)]);
+        assert_eq!(k.focused(), Key::Char('p'));
+        k.row = 0;
+        k.col = 0;
+        press(&mut k, &[Action::WheelCounterClockwise(1)]);
+        assert_eq!(k.focused(), Key::Done);
+        press(&mut k, &[Action::WheelClockwise(1)]);
+        assert_eq!(k.focused(), Key::Char('q'));
+        // Select types the key the wheel landed on.
+        assert_eq!(k.action(Action::Select), Outcome::Edited);
+        assert_eq!(k.text, "q");
+    }
+
+    #[test]
+    fn only_the_y2dlp_search_moves_its_focus_by_wheel() {
+        for purpose in [Purpose::RadioSearch, Purpose::WifiName, Purpose::DeviceName] {
+            let mut k = kb(purpose);
+            assert!(!k.takes_wheel());
+            press(&mut k, &[Action::WheelClockwise(3)]);
+            assert_eq!((k.row, k.col), (0, 0));
+        }
+        assert!(kb(Purpose::LibrarySearch).takes_wheel());
     }
 
     #[test]
