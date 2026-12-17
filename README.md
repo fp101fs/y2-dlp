@@ -2,14 +2,56 @@
 
 On-device `yt-dlp` audio downloader with a native click-wheel UI and LAN Phone Drop web companion for the **Innioasis Y2** running **Y2Linux** and **Y2Reborn**.
 
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/01-home.png" width="200" alt="Home"><br><sub>Home</sub></td>
+    <td align="center"><img src="docs/screenshots/02-add-music.png" width="200" alt="Add Music"><br><sub>Add Music</sub></td>
+    <td align="center"><img src="docs/screenshots/03-search-keyboard.png" width="200" alt="Search for Music"><br><sub>Search for Music</sub></td>
+    <td align="center"><img src="docs/screenshots/04-searching.png" width="200" alt="Searching…"><br><sub>Searching…</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/05-search-results.png" width="200" alt="Search results"><br><sub>Search results</sub></td>
+    <td align="center"><img src="docs/screenshots/06-downloading.png" width="200" alt="Downloading"><br><sub>Downloading</sub></td>
+    <td align="center"><img src="docs/screenshots/07-downloads-done.png" width="200" alt="Downloads done"><br><sub>Downloads done</sub></td>
+    <td align="center"><img src="docs/screenshots/08-now-playing.png" width="200" alt="Now Playing"><br><sub>Now Playing</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/09-phone-drop.png" width="200" alt="Phone Drop"><br><sub>Phone Drop</sub></td>
+    <td align="center"><a href="docs/screenshots/web-phone-drop-full.png"><img src="docs/screenshots/10-web-controls.png" width="200" alt="Phone Drop on a phone"></a><br><sub>Phone Drop on a phone</sub></td>
+    <td align="center"><a href="docs/screenshots/web-phone-drop-full.png"><img src="docs/screenshots/11-web-downloads.png" width="200" alt="Phone Drop downloads"></a><br><sub>Phone Drop downloads</sub></td>
+    <td align="center"><img src="docs/screenshots/12-settings.png" width="200" alt="Settings"><br><sub>Settings</sub></td>
+  </tr>
+</table>
+
+<sub>Screenshots from a Y2 running y2-dlp 0.2.6, read from the live display; the Phone Drop web page on a Pixel 8 (tap it for the whole page).</sub>
+
+## Contents
+
+1. [Features](#features)
+2. [Quick Start: Flash y2-dlp onto Your Innioasis Y2](#quick-start-flash-y2-dlp-onto-your-innioasis-y2)
+3. [Repository Layout](#repository-layout)
+4. [Releases (Prebuilt Images)](#releases-prebuilt-images)
+5. [Building the Flashable Image](#building-the-flashable-image)
+   - 5.1 [Option A: GitHub Actions (Recommended, x86_64 Linux)](#option-a-github-actions-recommended-x86_64-linux)
+   - 5.2 [Option B: Local x86_64 Linux Build](#option-b-local-x86_64-linux-build)
+6. [Flashing Your Innioasis Y2](#flashing-your-innioasis-y2)
+   - 6.1 [macOS (via bundled mtkclient in Innioasis Updater.app)](#macos-via-bundled-mtkclient-in-innioasis-updaterapp)
+   - 6.2 [Windows / Linux (SP Flash Tool v5.2032)](#windows--linux-sp-flash-tool-v52032)
+   - 6.3 [Activating Wi-Fi & Bluetooth (First Install Only)](#activating-wi-fi--bluetooth-first-install-only)
+7. [Fast Runtime Updates Over SSH (No Image Rebuild)](#fast-runtime-updates-over-ssh-no-image-rebuild)
+   - 7.1 [On-device notes](#on-device-notes)
+8. [Versioning](#versioning)
+9. [Incremental Image Builds (CI)](#incremental-image-builds-ci)
+10. [Running Tests Locally](#running-tests-locally)
+
 ## Features
 
 - **Audio-Only Downloads on microSD:** Runs `/usr/bin/yt-dlp` + `/usr/bin/ffmpeg` + `/usr/bin/ffprobe` (`-f bestaudio -x --audio-format m4a --embed-metadata --embed-thumbnail --no-playlist`) with duplicate prevention (`/media/sd/y2-dlp/archive.txt`). Refuses to write media outside `/media/sd` so internal eMMC stays safe.
-- **Native Click-Wheel UI (`Y2Reborn`):** Adds a **y2-dlp** entry to the Home menu with 4 screens:
+- **Native Click-Wheel UI (`Y2Reborn`):** Adds an **Add Music** entry to the Home menu with 4 screens:
   1. **Downloads / Queue** — Active track progress bar, percentage, speed, and ETA; Center on failed = Retry, Hold Select = Cancel, **Pause/Resume Queue** row. Play/Pause always controls music, as on every screen.
-  2. **Search YouTube** — Click-wheel keyboard → top 10 results (title, duration, channel) → Center to enqueue. A search takes ~20 s on the MT6582; Reborn waits up to 75 s and shows "Search timed out, try again" past that.
+  2. **Search for Music** — Click-wheel keyboard → top 10 results (title, duration, channel) → Center to enqueue. A search takes ~20 s on the MT6582; Reborn waits up to 75 s and shows "Search timed out, try again" past that.
   3. **Phone Drop (Wi-Fi)** — Displays the Y2's LAN IP (`http://<ip>:8080`), a scannable QR code, and a **Scan `queue.txt`** action.
-  4. **Settings** — Output format (`m4a` / `opus` / `mp3`), microSD output directory, and **Update `yt-dlp`** (`yt-dlp -U`).
+  4. **Settings** — Output format (`m4a` / `opus` / `mp3`), microSD output directory, and **Update Downloader** (`yt-dlp -U`).
 - **Zero-Dependency LAN Companion Web UI (port `8080`):** Open `http://<y2-ip>:8080` from any phone or laptop on the same Wi-Fi to paste URLs, search YouTube, or monitor the download queue.
 - **File-Based Queue Fallback:** Drop one URL per line into `/media/sd/y2-dlp/queue.txt` and `y2-dlp-daemon` automatically enqueues them.
 - **Wi-Fi & Bluetooth Intact:** Preserves Y2Linux's native Wi-Fi (`wpa_supplicant`, `y2-connectivity`) and Bluetooth (`bluez5-utils`, `bluez-alsa` strictly on SBC/AAC/LDAC with `--disable-mp3lame`, `dbus`). `S85y2-dlp` starts after connectivity and never touches radios or audio devices.
@@ -65,7 +107,7 @@ cable, and a microSD card in the Y2. On Windows/Linux, use SP Flash Tool instead
 5. **Wait for `FLASH COMPLETE!`** (a trailing `[Errno 2] Entity not found` is harmless). The Y2
    now sits in preloader: **unplug it, press Power**, and plug it back in once Reborn's menu is up.
 
-6. **Check it worked.** On the Y2, the Home menu has a **y2-dlp** entry. Its **Phone Drop**
+6. **Check it worked.** On the Y2, the Home menu has an **Add Music** entry. Its **Phone Drop**
    screen shows the Y2's Wi-Fi address; from a phone or laptop on the same Wi-Fi:
    ```bash
    curl -s http://<y2-ip>:8080/api/status | python3 -m json.tool | grep '"version"'
@@ -92,6 +134,7 @@ cable, and a microSD card in the Y2. On Windows/Linux, use SP Flash Tool instead
 ```text
 .
 ├── .github/workflows/build-y2-dlp.yml          # x86_64 Linux CI build -> y2-dlp-first-install artifact
+├── docs/screenshots/                           # Y2 screens shown at the top of this README
 ├── Y2Linux/
 │   ├── buildroot/
 │   │   ├── Config.in
