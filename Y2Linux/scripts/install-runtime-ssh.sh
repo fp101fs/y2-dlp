@@ -31,7 +31,7 @@ if [ ! -d "$SRC_DIR/y2_dlp" ]; then
 fi
 
 echo "[1/5] Preparing remote directories on $TARGET..."
-ssh "${SSH_OPTS[@]}" "$TARGET" "
+ssh ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "$TARGET" "
     set -e
     mkdir -p '$REMOTE_APP/y2_dlp' /run/y2-dlp
     if [ -d /media/sd ]; then
@@ -43,7 +43,7 @@ ssh "${SSH_OPTS[@]}" "$TARGET" "
 
 echo "[2/5] Copying y2-dlp daemon and CLI to $REMOTE_APP..."
 tar -C "$SRC_DIR" -cf - y2_dlp y2-dlp-daemon y2-dlp \
-    | ssh "${SSH_OPTS[@]}" "$TARGET" "tar -C '$REMOTE_APP' -xf - && chmod +x '$REMOTE_APP/y2-dlp-daemon' '$REMOTE_APP/y2-dlp'"
+    | ssh ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "$TARGET" "tar -C '$REMOTE_APP' -xf - && chmod +x '$REMOTE_APP/y2-dlp-daemon' '$REMOTE_APP/y2-dlp'"
 
 echo "[3/5] Ensuring an up-to-date yt-dlp zipapp in $REMOTE_APP (writable, wins over /usr/bin)..."
 # Download on the Mac (the Y2 may lack CA certs/curl) and stream it over SSH.
@@ -52,16 +52,16 @@ if [ ! -s "$YT_CACHE" ] || [ -n "${YT_DLP_REFRESH:-}" ]; then
     curl -fsSL "$YT_DLP_URL" -o "$YT_CACHE.part" && mv "$YT_CACHE.part" "$YT_CACHE"
 fi
 LOCAL_VER=$(python3 "$YT_CACHE" --version 2>/dev/null || echo unknown)
-REMOTE_VER=$(ssh "${SSH_OPTS[@]}" "$TARGET" "[ -x '$REMOTE_APP/yt-dlp' ] && '$REMOTE_APP/yt-dlp' --version 2>/dev/null || echo none")
+REMOTE_VER=$(ssh ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "$TARGET" "[ -x '$REMOTE_APP/yt-dlp' ] && '$REMOTE_APP/yt-dlp' --version 2>/dev/null || echo none")
 if [ "$LOCAL_VER" != "$REMOTE_VER" ]; then
     echo "Installing yt-dlp $LOCAL_VER (device had: $REMOTE_VER)"
-    ssh "${SSH_OPTS[@]}" "$TARGET" "cat > '$REMOTE_APP/yt-dlp.new' && chmod 755 '$REMOTE_APP/yt-dlp.new' && mv '$REMOTE_APP/yt-dlp.new' '$REMOTE_APP/yt-dlp'" < "$YT_CACHE"
+    ssh ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "$TARGET" "cat > '$REMOTE_APP/yt-dlp.new' && chmod 755 '$REMOTE_APP/yt-dlp.new' && mv '$REMOTE_APP/yt-dlp.new' '$REMOTE_APP/yt-dlp'" < "$YT_CACHE"
 else
     echo "yt-dlp $REMOTE_VER already current"
 fi
 
 echo "[4/5] Checking target runtime prerequisites (python3, ffmpeg, Wi-Fi/BT intact)..."
-ssh "${SSH_OPTS[@]}" "$TARGET" "
+ssh ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "$TARGET" "
     command -v python3 >/dev/null 2>&1 || {
         echo 'ERROR: python3 not found on target. Rebuild Y2ROOT.img with BR2_PACKAGE_PYTHON3=y.' >&2
         exit 1
@@ -70,14 +70,18 @@ ssh "${SSH_OPTS[@]}" "$TARGET" "
 "
 
 echo "[5/5] Starting y2-dlp-daemon on $TARGET (port $Y2_PORT)..."
-ssh "${SSH_OPTS[@]}" "$TARGET" "
+ssh ${SSH_OPTS[@]+"${SSH_OPTS[@]}"} "$TARGET" "
     set -e
     PIDFILE=/run/y2-dlp/daemon.pid
+    OLD=\$(cat \"\$PIDFILE\" 2>/dev/null || true)
     start-stop-daemon -K -p \"\$PIDFILE\" 2>/dev/null || true
+    # Wait for the old daemon to exit so it cannot remove the new socket.
+    for i in \$(seq 1 20); do [ -n \"\$OLD\" ] && kill -0 \"\$OLD\" 2>/dev/null || break; sleep 0.5; done
     rm -f /run/y2-dlp/control.sock
     Y2_DLP_BIN='$REMOTE_APP/yt-dlp' Y2_DLP_PORT='$Y2_PORT' \
         start-stop-daemon -S -b -m -p \"\$PIDFILE\" -x '$REMOTE_APP/y2-dlp-daemon'
-    sleep 1
+    # Python start-up on the MT6582 takes a few seconds.
+    for i in \$(seq 1 30); do [ -S /run/y2-dlp/control.sock ] && break; sleep 0.5; done
     '$REMOTE_APP/y2-dlp' status
 "
 

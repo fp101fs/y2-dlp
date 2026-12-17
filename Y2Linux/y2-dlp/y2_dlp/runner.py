@@ -172,6 +172,35 @@ def _supports_js_runtimes(cfg: Config) -> bool:
     return supported
 
 
+_SCALE_CACHE: dict[tuple[str, float], bool] = {}
+
+
+def _ffmpeg_can_convert_images(cfg: Config) -> bool:
+    """--embed-thumbnail converts webp -> png, which needs ffmpeg's `scale`
+    filter for the pixel-format change. Images built before it was enabled
+    lack it, so skip thumbnails there instead of failing the whole download."""
+    try:
+        key = (cfg.ffmpeg_bin, os.stat(cfg.ffmpeg_bin).st_mtime)
+    except OSError:
+        return False
+    cached = _SCALE_CACHE.get(key)
+    if cached is not None:
+        return cached
+    try:
+        proc = subprocess.run(
+            [cfg.ffmpeg_bin, "-hide_banner", "-filters"],
+            capture_output=True,
+            text=True,
+            timeout=30.0,
+            check=False,
+        )
+        ok = re.search(r"^\s*\S+\s+scale\s", proc.stdout, re.M) is not None
+    except (OSError, subprocess.TimeoutExpired):
+        ok = False
+    _SCALE_CACHE[key] = ok
+    return ok
+
+
 def _js_runtime_args(cfg: Config) -> list[str]:
     if not _has_quickjs(cfg) or not _supports_js_runtimes(cfg):
         return []
@@ -192,7 +221,6 @@ def build_download_cmd(cfg: Config, url: str) -> list[str]:
         "--audio-format",
         fmt,
         "--embed-metadata",
-        "--embed-thumbnail",
         "--no-playlist",
         "--newline",
         "--progress",
@@ -203,6 +231,8 @@ def build_download_cmd(cfg: Config, url: str) -> list[str]:
     ]
     if os.path.isfile(cfg.ffmpeg_bin):
         cmd.extend(["--ffmpeg-location", cfg.ffmpeg_bin])
+    if not os.path.isfile(cfg.ffmpeg_bin) or _ffmpeg_can_convert_images(cfg):
+        cmd.append("--embed-thumbnail")
     cmd.extend(_js_runtime_args(cfg))
     cmd.append(url)
     return cmd

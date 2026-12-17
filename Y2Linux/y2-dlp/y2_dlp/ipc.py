@@ -71,6 +71,7 @@ class IpcServer:
         self._sock: socket.socket | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._sock_ino: int | None = None
 
     def start(self) -> None:
         sock_file = Path(self.socket_path)
@@ -80,6 +81,7 @@ class IpcServer:
         self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self._sock.bind(self.socket_path)
         os.chmod(self.socket_path, 0o660)
+        self._sock_ino = os.stat(self.socket_path).st_ino
         self._sock.listen(16)
         self._sock.settimeout(0.5)
         self._thread = threading.Thread(target=self._serve_loop, name="y2-dlp-ipc", daemon=True)
@@ -94,8 +96,11 @@ class IpcServer:
                 pass
         if self._thread is not None:
             self._thread.join(timeout=2.0)
+        # A replacement daemon may already have bound a new socket at this
+        # path while we were shutting down: only remove the one we created.
         try:
-            Path(self.socket_path).unlink(missing_ok=True)
+            if self._sock_ino is not None and os.stat(self.socket_path).st_ino == self._sock_ino:
+                os.unlink(self.socket_path)
         except OSError:
             pass
 

@@ -109,7 +109,6 @@ class RunnerParserTests(unittest.TestCase):
         self.assertIn("--audio-format", cmd)
         self.assertIn("opus", cmd)
         self.assertIn("--embed-metadata", cmd)
-        self.assertIn("--embed-thumbnail", cmd)
         self.assertIn("--no-playlist", cmd)
         self.assertIn("--download-archive", cmd)
         self.assertEqual(cmd[-1], "https://www.youtube.com/watch?v=abc123")
@@ -134,6 +133,24 @@ class RunnerParserTests(unittest.TestCase):
             cmd = build_search_cmd(cfg, "lofi")
             idx = cmd.index("--js-runtimes")
             self.assertEqual(cmd[idx + 1], f"quickjs:{cfg.quickjs_bin}")
+
+
+class ThumbnailDetectionTests(unittest.TestCase):
+    def _cfg(self, root: Path, filters: str) -> Config:
+        ffmpeg = root / "ffmpeg"
+        ffmpeg.write_text(f"#!/bin/sh\nprintf '%s\\n' '{filters}'\n")
+        ffmpeg.chmod(0o755)
+        return Config(output_dir="/media/sd/Music/y2-dlp", ffmpeg_bin=str(ffmpeg))
+
+    def test_thumbnail_skipped_without_scale_filter(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = self._cfg(Path(tmp), " .. format            V->V       Convert")
+            self.assertNotIn("--embed-thumbnail", build_download_cmd(cfg, "https://x"))
+
+    def test_thumbnail_embedded_with_scale_filter(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = self._cfg(Path(tmp), " .. scale             V->V       Scale")
+            self.assertIn("--embed-thumbnail", build_download_cmd(cfg, "https://x"))
 
 
 class KeydropTests(unittest.TestCase):

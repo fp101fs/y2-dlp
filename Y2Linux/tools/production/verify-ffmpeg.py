@@ -45,7 +45,9 @@ EXPECTED_LIBRARIES = {
 YT_DLP_DEMUXERS = {"ffmetadata", "image2", "image_png_pipe", "image_webp_pipe"}
 EXPECTED_DEMUXERS = REQUIRED_DEMUXERS | YT_DLP_DEMUXERS
 EXPECTED_PARSERS = REQUIRED_PARSERS
-EXPECTED_FILTERS = REQUIRED_FILTERS - {"abuffer", "abuffersink"}
+# yt-dlp --embed-thumbnail: webp (yuv420p) -> png (rgb) needs swscale's filter.
+YT_DLP_FILTERS = {"scale"}
+EXPECTED_FILTERS = (REQUIRED_FILTERS - {"abuffer", "abuffersink"}) | YT_DLP_FILTERS
 # FFmpeg's WebP decoder is implemented on top of its VP8 decoder (also a video decoder of
 # its own since the video plan).
 ALLOWED_ARTWORK_DEPENDENCY_DECODERS = {"vp8", "webp_anim"}

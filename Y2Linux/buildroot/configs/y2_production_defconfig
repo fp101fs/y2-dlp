@@ -124,7 +124,7 @@ BR2_PACKAGE_FFMPEG_DEMUXERS="flac mp3 mov ogg wav aac aiff ape wv matroska avi s
 BR2_PACKAGE_FFMPEG_PARSERS="flac mpegaudio aac opus vorbis h264 mpeg4video h263 vp8 vp9 ac3"
 BR2_PACKAGE_FFMPEG_BSFS=""
 BR2_PACKAGE_FFMPEG_PROTOCOLS="file"
-BR2_PACKAGE_FFMPEG_FILTERS="aformat aresample volume equalizer lowshelf highshelf alimiter acrossfade amix atrim afade asetnsamples atempo"
+BR2_PACKAGE_FFMPEG_FILTERS="aformat aresample volume equalizer lowshelf highshelf alimiter acrossfade amix atrim afade asetnsamples atempo scale"
 BR2_PACKAGE_FFMPEG_EXTRACONF="--disable-avdevice --disable-network --disable-autodetect --disable-hwaccels --enable-hwaccel=h264_y2vdec --enable-hwaccel=mpeg4_y2vdec --disable-devices"
 # BR2_PACKAGE_FFMPEG_INDEVS is not set
 # BR2_PACKAGE_FFMPEG_OUTDEVS is not set
