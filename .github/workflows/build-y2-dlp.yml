@@ -94,8 +94,8 @@ jobs:
 
       # Incremental builds: restore the whole Buildroot output tree (per-package
       # dirs + stamps) so only changed packages rebuild (~minutes, not ~30 min).
-      # Keyed on lock + defconfig: Buildroot does not rebuild packages whose
-      # options changed, so a defconfig edit starts a clean (~30 min) tree.
+      # Keyed on the Buildroot/toolchain lock. build.py diffs .config against the
+      # last build and dircleans only packages whose options changed.
       - name: Restore Buildroot output tree (incremental build)
         uses: actions/cache/restore@v4
         with:
@@ -103,9 +103,21 @@ jobs:
             Y2Linux/out/y2-build/buildroot
             !Y2Linux/out/y2-build/buildroot/images
             !Y2Linux/out/y2-build/buildroot/legal-info
-          key: y2-dlp-brout-${{ hashFiles('Y2Linux/buildroot/inputs.lock.json', 'Y2Linux/buildroot/configs/y2_production_defconfig') }}-${{ github.run_id }}
+          key: y2-dlp-brout-${{ hashFiles('Y2Linux/buildroot/inputs.lock.json') }}-${{ github.run_id }}
           restore-keys: |
-            y2-dlp-brout-${{ hashFiles('Y2Linux/buildroot/inputs.lock.json', 'Y2Linux/buildroot/configs/y2_production_defconfig') }}-
+            y2-dlp-brout-${{ hashFiles('Y2Linux/buildroot/inputs.lock.json') }}-
+            y2-dlp-brout-
+
+      - name: Discard Buildroot output tree built from another lock
+        run: |
+          tree=Y2Linux/out/y2-build/buildroot
+          lock=$(sha256sum Y2Linux/buildroot/inputs.lock.json | cut -d' ' -f1)
+          if [ -d "$tree" ] && [ "$(cat "$tree/.y2-lock-sha256" 2>/dev/null)" != "$lock" ] \
+             && [ -e "$tree/.y2-lock-sha256" ]; then
+            echo "Cached tree was built from a different inputs.lock.json; starting clean"
+            rm -rf "$tree"
+          fi
+          mkdir -p "$tree" && echo "$lock" > "$tree/.y2-lock-sha256"
 
       - name: Prepare Linux 6.18.56 UAPI headers (for y2-mtp openat2/unistd-eabi)
         working-directory: Y2Linux
@@ -151,7 +163,7 @@ jobs:
             Y2Linux/out/y2-build/buildroot
             !Y2Linux/out/y2-build/buildroot/images
             !Y2Linux/out/y2-build/buildroot/legal-info
-          key: y2-dlp-brout-${{ hashFiles('Y2Linux/buildroot/inputs.lock.json', 'Y2Linux/buildroot/configs/y2_production_defconfig') }}-${{ github.run_id }}
+          key: y2-dlp-brout-${{ hashFiles('Y2Linux/buildroot/inputs.lock.json') }}-${{ github.run_id }}
 
       - name: Prune superseded caches (stay under 10 GB repo limit)
         if: success()

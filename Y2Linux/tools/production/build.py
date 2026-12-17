@@ -179,6 +179,11 @@ def main():
 
 def build_userspace(PROJECT,out,source,run,public=False):
     br=['make','-C',str(source),'O='+str(out/'buildroot'),'BR2_EXTERNAL='+str(PROJECT/'buildroot')]
+    # Trees built before .y2-last-config existed: their .config is the last
+    # build's configuration, until defconfig below rewrites it.
+    if not (out/'buildroot/.y2-last-config').exists() and (out/'buildroot/.config').is_file() \
+            and (out/'buildroot/.y2-package-inputs.json').is_file():
+        shutil.copyfile(out/'buildroot/.config',out/'buildroot/.y2-last-config')
     run(br+['y2_production_defconfig'],'buildroot-configure.log')
     if public:
         # Public codec set: SBC, AAC (fdk-aac-free), LDAC; no aptX/aptX HD.
@@ -214,6 +219,24 @@ def build_userspace(PROJECT,out,source,run,public=False):
     stale=[name for name,key in inputs.items() if previous.get(name)!=key or not any((out/'buildroot/build').glob(name+'-*'))]
     stamp.unlink(missing_ok=True) # A failed build below must not look current.
     rebuild=['y2-connectivity','y2-gpu-check','y2-update','y2-mtp','y2-dlp',*stale]
+    # A reused (CI-cached) tree: Buildroot never rebuilds a package whose
+    # options changed, so dirclean those from the .config diff (dependents
+    # follow below). Anything not mappable to a package starts clean.
+    last_config=out/'buildroot/.y2-last-config'
+    config_now=config_symbols((out/'buildroot/.config').read_text())
+    if last_config.is_file() and (out/'buildroot/build').is_dir():
+        previous_config=config_symbols(last_config.read_text())
+        changed=sorted(k for k in set(config_now)|set(previous_config)
+                       if config_now.get(k)!=previous_config.get(k))
+        packages,unmapped=config_packages(changed,out/'buildroot')
+        if unmapped:
+            print('config changed outside packages ('+' '.join(unmapped[:8])+'): clean build',flush=True)
+            for name in ('build','per-package','host','staging','target','images'):
+                shutil.rmtree(out/'buildroot'/name,ignore_errors=True)
+        elif packages:
+            print('config changed for: '+' '.join(packages),flush=True)
+            rebuild+=packages
+    last_config.unlink(missing_ok=True) # A failed build below must not look current.
     if ppd and (out/'buildroot/build').is_dir():
         # Each package's view holds copies of its dependencies: a rebuilt
         # package must also rebuild everything that depends on it.
@@ -238,6 +261,43 @@ def build_userspace(PROJECT,out,source,run,public=False):
     run(['python3','tools/production/verify-ffmpeg.py','--buildroot-output',str(out/'buildroot')],
         'ffmpeg-verify.log')
     stamp.write_text(json.dumps(inputs,indent=2,sort_keys=True)+'\n')
+    last_config.write_text((out/'buildroot/.config').read_text())
+
+# Symbols that change on every commit or carry no build input.
+VOLATILE_CONFIG=('BR2_EXTERNAL_Y2LINUX_VERSION','BR2_EXTERNAL_Y2LINUX_PATH','BR2_DL_DIR','BR2_CCACHE_DIR')
+
+def config_symbols(text):
+    """BR2_* symbol -> value ('n' when '# ... is not set')."""
+    symbols={}
+    for line in text.splitlines():
+        if line.startswith('BR2_') and '=' in line:
+            key,value=line.split('=',1)
+            symbols[key]=value
+        elif line.startswith('# BR2_') and line.endswith(' is not set'):
+            symbols[line[2:-len(' is not set')]]='n'
+    return {k:v for k,v in symbols.items() if k not in VOLATILE_CONFIG}
+
+def config_packages(changed,brout):
+    """Map changed BR2_PACKAGE_* symbols to existing package dirs.
+
+    BR2_PACKAGE_FFMPEG_DEMUXERS -> ffmpeg; BR2_PACKAGE_HOST_PYTHON3 -> host-python3.
+    A symbol for a package never built before maps to nothing (Buildroot builds
+    new packages itself); any non-package symbol is returned as unmapped.
+    """
+    built={path.name for path in (brout/'per-package').glob('*')}|{
+        path.name.rsplit('-',1)[0] for path in (brout/'build').glob('*-*')}
+    packages,unmapped=set(),[]
+    for symbol in changed:
+        if not symbol.startswith('BR2_PACKAGE_'):
+            unmapped.append(symbol)
+            continue
+        parts=symbol[len('BR2_PACKAGE_'):].lower().split('_')
+        for n in range(len(parts),0,-1):
+            name='-'.join(parts[:n])
+            if name in built:
+                packages.add(name)
+                break
+    return sorted(packages),unmapped
 
 def expensive_package_inputs(PROJECT,out,public):
     """Identity of everything the expensive packages are built from."""

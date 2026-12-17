@@ -39,7 +39,10 @@ EXPECTED_LIBRARIES = {
     "libavcodec": "63.1.102", "libavformat": "63.1.102", "libavutil": "61.1.102",
     "libavfilter": "12.1.102", "libswresample": "7.1.102", "libswscale": "10.1.102",
 }
-EXPECTED_DEMUXERS = REQUIRED_DEMUXERS
+# yt-dlp post-processing on device: --embed-metadata reads an ffmetadata file;
+# --embed-thumbnail converts webp -> png and attaches it (image2 / *_pipe).
+YT_DLP_DEMUXERS = {"ffmetadata", "image2", "png_pipe", "webp_pipe"}
+EXPECTED_DEMUXERS = REQUIRED_DEMUXERS | YT_DLP_DEMUXERS
 EXPECTED_PARSERS = REQUIRED_PARSERS
 EXPECTED_FILTERS = REQUIRED_FILTERS - {"abuffer", "abuffersink"}
 # FFmpeg's WebP decoder is implemented on top of its VP8 decoder (also a video decoder of
@@ -47,7 +50,7 @@ EXPECTED_FILTERS = REQUIRED_FILTERS - {"abuffer", "abuffersink"}
 ALLOWED_ARTWORK_DEPENDENCY_DECODERS = {"vp8", "webp_anim"}
 # Audio encoders and muxers enabled for on-device y2-dlp audio extraction.
 ALLOWED_ENCODERS = {"aac", "opus", "libmp3lame", "mjpeg", "png"}
-ALLOWED_MUXERS = {"ipod", "mp4", "mov", "ogg", "opus", "mp3", "matroska", "adts"}
+ALLOWED_MUXERS = {"ipod", "mp4", "mov", "ogg", "opus", "mp3", "matroska", "adts", "image2"}
 
 
 def check(value: dict) -> list[str]:

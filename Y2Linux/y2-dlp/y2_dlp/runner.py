@@ -221,7 +221,7 @@ def build_search_cmd(cfg: Config, query: str, limit: int = 10) -> list[str]:
     return cmd
 
 
-def run_search(cfg: Config, query: str, timeout: float = 25.0) -> list[SearchResult]:
+def run_search(cfg: Config, query: str, timeout: float = 60.0) -> list[SearchResult]:
     cleaned = query.strip()
     if not cleaned:
         return []
@@ -278,7 +278,7 @@ def get_yt_dlp_version(cfg: Config) -> str:
             [cfg.yt_dlp_bin, "--version"],
             capture_output=True,
             text=True,
-            timeout=5.0,
+            timeout=60.0,  # zipapp start-up is slow on the MT6582
             check=False,
         )
         if proc.returncode == 0:

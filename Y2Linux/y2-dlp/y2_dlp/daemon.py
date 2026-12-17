@@ -9,6 +9,7 @@ import threading
 
 from .config import Config
 from .ipc import IpcServer
+from .keydrop import import_keydrop
 from .queue import DownloadManager
 from .web_ui import WebServer
 
@@ -35,7 +36,11 @@ def run_daemon(cfg: Config) -> int:
         print(f"y2-dlp-daemon: HTTP UI bind warning ({cfg.listen_host}:{cfg.listen_port}): {exc}", file=sys.stderr)
 
     try:
+        ticks = 0
         while not stop_event.is_set():
+            if ticks % 5 == 0:
+                import_keydrop()
+            ticks += 1
             stop_event.wait(timeout=1.0)
     finally:
         web.stop()

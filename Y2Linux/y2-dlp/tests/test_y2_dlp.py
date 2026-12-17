@@ -136,6 +136,24 @@ class RunnerParserTests(unittest.TestCase):
             self.assertEqual(cmd[idx + 1], f"quickjs:{cfg.quickjs_bin}")
 
 
+class KeydropTests(unittest.TestCase):
+    def test_imports_valid_keys_once_and_removes_drop(self) -> None:
+        from y2_dlp.keydrop import import_keydrop
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            drop = root / "authorized_keys.drop"
+            dest = root / "ssh" / "authorized_keys"
+            drop.write_text("ssh-ed25519 AAAAC3Nza test@mac\nnot a key\n")
+            self.assertEqual(import_keydrop(str(drop), str(dest), sd_root=None), 1)
+            self.assertFalse(drop.exists())
+            self.assertEqual(dest.read_text(), "ssh-ed25519 AAAAC3Nza test@mac\n")
+            self.assertEqual(dest.stat().st_mode & 0o777, 0o600)
+            drop.write_text("ssh-ed25519 AAAAC3Nza test@mac\n")
+            self.assertEqual(import_keydrop(str(drop), str(dest), sd_root=None), 0)
+            self.assertEqual(dest.read_text().count("ssh-ed25519"), 1)
+
+
 class DaemonIntegrationTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()

@@ -137,7 +137,9 @@ class DownloadManager:
         self._paused: bool = False
         self._updating: bool = False
         self._update_message: str = ""
-        self._yt_dlp_version: str = get_yt_dlp_version(cfg)
+        self._yt_dlp_version: str = ""
+        # `yt-dlp --version` takes seconds on the Y2: never block start-up on it.
+        threading.Thread(target=self._refresh_yt_dlp_version, daemon=True).start()
 
         self._worker_thread: threading.Thread | None = None
         self._watcher_thread: threading.Thread | None = None
@@ -284,6 +286,13 @@ class DownloadManager:
 
         threading.Thread(target=_do_update, name="y2-dlp-update", daemon=True).start()
         return True, "Updating yt-dlp..."
+
+    def _refresh_yt_dlp_version(self) -> None:
+        ver = get_yt_dlp_version(self.cfg)
+        if ver:
+            with self._lock:
+                self._yt_dlp_version = ver
+            self.write_status()
 
     def scan_queue_file(self) -> int:
         """Read `/media/sd/y2-dlp/queue.txt`, enqueue new URLs, and clear processed lines."""
