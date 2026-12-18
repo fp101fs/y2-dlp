@@ -4,8 +4,27 @@ y2-dlp has its own version (`y2_dlp/__init__.py`, shown by `y2-dlp --version` an
 `version` in `/api/status`), independent of the Y2Linux/Y2Reborn base release it is
 built on (`1.0.0-beta.9.3.70`).
 
-## Unreleased
+## 0.2.11
 
+- **Fix Tags with AI**: the Y2 fixes song tags with the AI on its own, no
+  phone needed. Hold a song, album, artist or folder in Reborn's Library
+  and pick **Fix Tags with AI**; Add Audio > Settings has **Fix All Tags
+  with AI** (asks first), a progress line with a **Cancel** row while it
+  runs, and **Undo AI Tags**. The AI gets each song's tags, file and folder
+  name and source title, up to 20 songs a request, and only tags it is sure
+  of are written (title, artist, album, album artist, year, genre, track).
+  With online tags on, an iTunes match that agrees adds square cover art
+  when the song has none or a video frame. The old tags go to
+  `/media/sd/y2-dlp/ai-undo.jsonl` first; Undo puts the last run back.
+  One job at a time, with the workload lease held; a slow or rate-limited
+  AI is waited for and retried.
+- CLI: `y2-dlp ai-retag [paths]` (none = the whole library; `--dry-run`
+  only prints what would change, `--wait` follows the job),
+  `y2-dlp ai-retag-cancel` and `y2-dlp ai-undo`; control-socket commands
+  `ai_retag`, `ai_retag_all`, `ai_retag_cancel`, `ai_undo`, and
+  `ai_retag` in `status`.
+- The control socket takes requests up to 4 MiB (was 64 KiB), so a big
+  artist's song list fits.
 - **Chat** tab on the web page: talk to an AI from your phone. The history
   stays on the phone. **AI settings** under it set the endpoint (any
   OpenAI-compatible address) and model; the default is Kilo Code's keyless
