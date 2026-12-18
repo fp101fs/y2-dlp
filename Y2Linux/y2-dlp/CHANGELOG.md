@@ -21,6 +21,9 @@ built on (`1.0.0-beta.9.3.70`).
   answers (about 4x faster on a long question). A rate limit (HTTP 429,
   or an error that says so) holds that endpoint back for its Retry-After
   (else 60 s): calls fail at once with the wait, without asking it again.
+- Reborn: a library scan says "N new songs added" only for files at new
+  paths. A re-tagged song (Fix Tags with AI, or an undo) is read again but
+  is no longer announced as new.
 
 ## 0.2.10
 
