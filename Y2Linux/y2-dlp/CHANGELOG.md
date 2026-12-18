@@ -4,7 +4,7 @@ y2-dlp has its own version (`y2_dlp/__init__.py`, shown by `y2-dlp --version` an
 `version` in `/api/status`), independent of the Y2Linux/Y2Reborn base release it is
 built on (`1.0.0-beta.9.3.70`).
 
-## Unreleased
+## 0.2.9
 
 - **Our skins are named REBEL and every skin and view shows its version**:
   REBEL NeoTokyo (1.3) and REBEL Walker (2.0); the Skin picker shows each
@@ -15,7 +15,10 @@ built on (`1.0.0-beta.9.3.70`).
   stack's top record shows the next song's cover; when a song starts, the
   arm lifts that record, cover and all, and carries it to the turntable,
   where the record under it on the stack shows the song after. Set down,
-  it starts turning from where it lies, without a jump. Skins can move a
+  it starts turning from where it lies, without a jump. The carried
+  record draws the song's library thumbnail, so from the first frame
+  after Next it shows the new song's cover, never the last song's while
+  the full cover decodes. Skins can move a
   cover or picture frame by frame with a song change (`path`), show the
   next song's cover (`source: "next"`), put a picture on a quadrilateral
   (`corners`) and start a spinning cover later (`spin_from`).

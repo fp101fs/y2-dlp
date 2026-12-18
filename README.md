@@ -72,8 +72,8 @@ On-device `yt-dlp` audio downloader with a native click-wheel UI and LAN Phone D
   1. **Download** — paste URLs, search YouTube, watch the queue; **Import** a playlist or album link: every song listed and ticked, the ones already on the card greyed out, "Add N to queue" downloads each on its own.
   2. **Library** — the card's music by artist → album → song with covers, search and free space; **Play** on the Y2, **Delete** (asked twice), **Rescan**, and a **tag editor** (title, artist, album, album artist, year, genre, track, new cover) with **Find metadata** from iTunes. Changes happen inside the microSD write window and the player rescans.
   3. **Now Playing** — a remote: cover, progress (tap to seek), previous / play-pause / next and volume, through Reborn's control socket.
-- **Album Views and Bubbles:** Settings › Library › Browsing › Views shows Albums as Cover Flow, **Crate** (record sleeves tipped forward one by one), **Wall** (four across, the focused cover grows) or **Tunnel** (covers flying toward you with the years), or a List; Artists as a list or **Bubbles**.
-- **Now Playing Skins:** REBEL NeoTokyo (a pre-rendered 3D room with a robot arm that changes the record) and **REBEL Walker** (a real animated 3D robot, CC-BY-4.0 "Walking robot" by komov, walking a treadmill in a pre-rendered test bay while music plays, the cover on the bay's monitor), plus the engine features they use (sprite sheets in grids, chained sheets, once-per-song animations, tilted covers, covers in perspective).
+- **Album Views and Bubbles:** Settings › Library › Browsing › Views shows Albums as Cover Flow, **Crate** (record sleeves tipped forward one by one), **Wall** (four across, the focused cover grows) or **Tunnel** (covers flying toward you with the years), or a List; Artists as a list or **Bubbles**. Each of our views shows its version beside its name (Crate 1.1, Wall 1.2, Tunnel 1.2, Bubbles 1.1).
+- **Now Playing Skins:** **REBEL NeoTokyo** 1.3 (a pre-rendered 3D room with a robot arm that lifts the next record, its cover already on it, off the stack and sets it spinning on the turntable) and **REBEL Walker** 2.0 (a real animated 3D robot, CC-BY-4.0 "Walking robot" by komov, walking a treadmill in a pre-rendered test bay while music plays, the cover on the bay's monitor), plus the engine features they use (sprite sheets in grids, chained sheets, once-per-song animations, tilted covers, covers in perspective). The Skin picker shows each skin's version beside its name.
 - **File-Based Queue Fallback:** Drop one URL per line into `/media/sd/y2-dlp/queue.txt` and `y2-dlp-daemon` automatically enqueues them.
 - **Wi-Fi & Bluetooth Intact:** Preserves Y2Linux's native Wi-Fi (`wpa_supplicant`, `y2-connectivity`) and Bluetooth (`bluez5-utils`, `bluez-alsa` strictly on SBC/AAC/LDAC with `--disable-mp3lame`, `dbus`). `S85y2-dlp` starts after connectivity and never touches radios or audio devices.
 
@@ -98,10 +98,10 @@ You need: a Mac with **Innioasis Updater.app** installed in `/Applications`
 cable, and a microSD card in the Y2. On Windows/Linux, use SP Flash Tool instead of steps 3–5
 (see [Windows / Linux](#windows--linux-sp-flash-tool-v52032)).
 
-1. **Download and verify the release** (replace `0.2.8` with the
+1. **Download and verify the release** (replace `0.2.9` with the
    [latest release](https://github.com/fp101fs/y2-dlp/releases)):
    ```bash
-   V=0.2.8
+   V=0.2.9
    mkdir -p ./release && cd ./release
    U=https://github.com/fp101fs/y2-dlp/releases/download/y2-dlp-v$V
    curl -fL -O $U/SHA256SUMS -O $U/y2-dlp-$V-first-install.zip
@@ -218,8 +218,8 @@ version, see [Versioning](#versioning)). Each one carries
 scatter files, `manifest.json`, `metadata/`, inner `SHA256SUMS`) and a `SHA256SUMS` for the zip:
 
 ```bash
-gh release download y2-dlp-v0.2.8 --repo fp101fs/y2-dlp -D ./release
-(cd ./release && shasum -a 256 -c SHA256SUMS && unzip -q y2-dlp-0.2.8-first-install.zip)
+gh release download y2-dlp-v0.2.9 --repo fp101fs/y2-dlp -D ./release
+(cd ./release && shasum -a 256 -c SHA256SUMS && unzip -q y2-dlp-0.2.9-first-install.zip)
 (cd ./release/y2-dlp-first-install && shasum -a 256 -c SHA256SUMS)
 ```
 Then flash `./release/y2-dlp-first-install` as below (`--rootfs-only` to update an installed Y2).
