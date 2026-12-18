@@ -14,6 +14,9 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import __version__
+from .ai import DEFAULT_ENDPOINT as DEFAULT_AI_ENDPOINT
+from .ai import DEFAULT_MODEL as DEFAULT_AI_MODEL
+from .ai import check_endpoint, check_model
 from .config import Config
 from .runner import (
     PHASE_DETAILS,
@@ -296,6 +299,8 @@ class DownloadManager:
         audio_format: str | None = None,
         output_dir: str | None = None,
         online_tags: bool | None = None,
+        ai_endpoint: str | None = None,
+        ai_model: str | None = None,
     ) -> dict[str, Any]:
         with self._lock:
             if audio_format is not None:
@@ -304,6 +309,10 @@ class DownloadManager:
                 self.cfg.output_dir = self.cfg.validate_output_dir(output_dir)
             if online_tags is not None:
                 self.cfg.online_tags = online_tags
+            if ai_endpoint is not None:
+                self.cfg.ai_endpoint = check_endpoint(ai_endpoint or DEFAULT_AI_ENDPOINT)
+            if ai_model is not None:
+                self.cfg.ai_model = check_model(ai_model or DEFAULT_AI_MODEL)
             public = self.cfg.to_public_dict()
         self.write_status()
         # config.json lives on the card: save it inside a short write window.

@@ -12,7 +12,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 
-from . import companion, reborn_ctl
+from . import ai, companion, reborn_ctl
 from .ipc import handle_command
 from .library import Library
 from .queue import DownloadManager
@@ -36,12 +36,14 @@ class Api:
         reborn: Any = reborn_ctl,
         helpers: Any = companion,
         lease_fn: Callable[[], Any] = WorkloadLease,
+        ai_client: Callable[[Any], Any] = ai.Client.from_config,
     ) -> None:
         self.manager = manager
         self.library = library or Library()
         self.reborn = reborn
         self.helpers = helpers
         self.lease_fn = lease_fn
+        self.ai_client = ai_client
 
     # -- now playing -------------------------------------------------------
     def now(self) -> dict[str, Any]:
@@ -154,6 +156,15 @@ class Api:
                                             str(body.get("album") or ""))
         return {"ok": True, "candidates": found}
 
+    # -- chat ------------------------------------------------------------------
+    def chat(self, body: dict[str, Any]) -> dict[str, Any]:
+        """{"messages": [{role, content}]} -> {"reply"}; the page keeps the history."""
+        messages = ai.clean_messages(body.get("messages"))
+        client = self.ai_client(self.manager.cfg)
+        with self.lease_fn():
+            reply = client.chat(messages)
+        return {"ok": True, "reply": reply, "model": client.model}
+
     # -- import --------------------------------------------------------------
     def expand(self, body: dict[str, Any]) -> dict[str, Any]:
         with self.lease_fn():
@@ -194,6 +205,7 @@ class Api:
             "/api/delete": lambda: self.delete(body),
             "/api/tags": lambda: self.save_tags(body),
             "/api/lookup": lambda: self.lookup(body),
+            "/api/chat": lambda: self.chat(body),
             "/api/expand": lambda: self.expand(body),
             "/api/enqueue_many": lambda: self.enqueue_many(body),
             "/api/phone/edit": lambda: self.phone_edit(body),

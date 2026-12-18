@@ -4,6 +4,18 @@ y2-dlp has its own version (`y2_dlp/__init__.py`, shown by `y2-dlp --version` an
 `version` in `/api/status`), independent of the Y2Linux/Y2Reborn base release it is
 built on (`1.0.0-beta.9.3.70`).
 
+## Unreleased
+
+- **Chat** tab on the web page: talk to an AI from your phone. The history
+  stays on the phone. **AI settings** under it set the endpoint (any
+  OpenAI-compatible address) and model; the default is Kilo Code's keyless
+  gateway (`https://api.kilo.ai/api/gateway`, `kilo-auto/free`), with no
+  key or account. Saved in `config.json` as `ai_endpoint` / `ai_model`
+  (`ai_api_key` only by hand, for other endpoints; never shown).
+- `y2_dlp/ai.py`: one client for the rest of y2-dlp: `Client.from_config(cfg)`,
+  then `.chat(messages)`, `.ask(prompt, system=)` or `.ask_json(...)` (for
+  tag fixing later). Uses the standard library only (`urllib`).
+
 ## 0.2.10
 
 - **REBEL Area 69 (1.0)**, a new dark Now Playing skin: a 3D alien in the

@@ -146,6 +146,15 @@ INDEX_HTML = r"""<!doctype html>
     width: 60px; height: 60px; border-radius: 50%; padding: 0; display: flex; align-items: center; justify-content: center;
     background: var(--accent); box-shadow: 0 6px 20px rgba(0,0,0,.5); text-decoration: none; }
   .qrfab svg { width: 30px; height: 30px; }
+  /* chat */
+  #chatLog { display: flex; flex-direction: column; gap: 8px; max-height: 60vh; overflow-y: auto; }
+  .msg { padding: 9px 12px; border-radius: 12px; max-width: 88%; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.user { align-self: flex-end; background: var(--accent); color: #fff; }
+  .msg.assistant { align-self: flex-start; background: var(--card2); }
+  .msg.err { align-self: flex-start; background: #4a2328; color: #ffb3b3; }
+  #chatIn { flex: 1 1 180px; min-width: 0; resize: vertical; min-height: 44px; background: #101319; color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font: inherit; }
+  #tab-chat input { width: 100%; }
 </style>
 </head>
 <body>
@@ -155,6 +164,7 @@ INDEX_HTML = r"""<!doctype html>
     <button data-tab="download" class="on">Download</button>
     <button data-tab="library">Library</button>
     <button data-tab="now">Now Playing</button>
+    <button data-tab="chat">Chat</button>
   </nav>
 </div></header>
 <main class="wrap">
@@ -249,6 +259,28 @@ INDEX_HTML = r"""<!doctype html>
     <div class="vol"><span>&#128264;</span><input type="range" id="npVol" min="0" max="100" step="1"><span id="npVolN" class="pill"></span></div>
     <div class="toast" id="npToast"></div>
   </section>
+</section>
+
+<!-- ======================= CHAT ======================= -->
+<section class="tab" id="tab-chat">
+  <section class="card">
+    <div id="chatLog"><span class="pill" id="chatEmpty">Ask the AI anything about music.</span></div>
+    <div class="row">
+      <textarea id="chatIn" rows="2" placeholder="Message..."></textarea>
+      <button id="chatSend">Send</button>
+    </div>
+    <div class="row" style="justify-content:space-between"><span class="hint" id="chatModel"></span><button class="sec" id="chatNew">New chat</button></div>
+  </section>
+  <details class="card">
+    <summary style="cursor:pointer;font-weight:600">AI settings</summary>
+    <div class="form">
+      <label for="aiEndpoint">Endpoint</label><input type="url" id="aiEndpoint" autocomplete="off" placeholder="https://.../v1">
+      <label for="aiModel">Model</label><input type="text" id="aiModel" autocomplete="off" autocapitalize="off">
+    </div>
+    <div class="hint">Any OpenAI-compatible address (it adds /chat/completions). The default needs no key.</div>
+    <div class="row" style="justify-content:flex-end"><button class="sec" id="aiReset">Default</button><button id="aiSave">Save</button></div>
+    <div class="toast" id="aiToast"></div>
+  </details>
 </section>
 </main>
 
@@ -347,6 +379,7 @@ function show(name) {
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("on", t.id === "tab-" + name));
   if (name === "library" && !libData) loadLibrary();
   if (name === "now") refreshNow();
+  if (name === "chat") loadAi();
   history.replaceState(null, "", "#" + name);
 }
 document.querySelectorAll("nav.tabs button").forEach((b) => b.onclick = () => show(b.dataset.tab));
@@ -640,7 +673,49 @@ setInterval(() => { if (tab === "download" && !typing()) refresh(); }, 1500);
 setInterval(() => { if (tab === "now" && !document.hidden) refreshNow(); }, 2000);
 setInterval(() => { if (tab === "now") paintTime(); }, 250);
 const start = location.hash.slice(1);
-if (["download", "library", "now"].includes(start)) show(start);
+if (["download", "library", "now", "chat"].includes(start)) show(start);
+
+// ---------------------------------------------------------------- chat
+// The history lives on the phone (localStorage); each send posts all of it.
+let chat = [];
+try { chat = JSON.parse(localStorage.getItem("y2chat") || "[]"); } catch (e) { chat = []; }
+let aiDefaults = null;
+function paintChat(err) {
+  $("chatLog").innerHTML = chat.length || err ? chat.map((m) => `<div class="msg ${m.role}">${esc(m.content)}</div>`).join("")
+    + (err ? `<div class="msg err">${esc(err)}</div>` : "") : '<span class="pill">Ask the AI anything about music.</span>';
+  $("chatLog").scrollTop = $("chatLog").scrollHeight;
+  localStorage.setItem("y2chat", JSON.stringify(chat.slice(-40)));
+}
+async function sendChat() {
+  const text = $("chatIn").value.trim();
+  if (!text || $("chatSend").disabled) return;
+  chat.push({role: "user", content: text}); $("chatIn").value = "";
+  $("chatSend").disabled = true; $("chatSend").textContent = "...";
+  paintChat();
+  const r = await safeApi("/api/chat", {messages: chat}, 120000);
+  $("chatSend").disabled = false; $("chatSend").textContent = "Send";
+  if (r.ok) { chat.push({role: "assistant", content: r.reply}); paintChat(); }
+  else { chat.pop(); $("chatIn").value = text; paintChat(r.error || "No answer"); }
+}
+$("chatSend").onclick = sendChat;
+$("chatIn").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(); } };
+$("chatNew").onclick = () => { chat = []; paintChat(); };
+async function loadAi() {
+  paintChat();
+  const r = await safeApi("/api/status");
+  const c = (r.status || r).config || {};
+  aiDefaults = {endpoint: c.ai_default_endpoint || "", model: c.ai_default_model || ""};
+  if (document.activeElement !== $("aiEndpoint")) $("aiEndpoint").value = c.ai_endpoint || "";
+  if (document.activeElement !== $("aiModel")) $("aiModel").value = c.ai_model || "";
+  $("chatModel").textContent = c.ai_model ? "Model: " + c.ai_model : "";
+}
+async function saveAi(endpoint, model) {
+  const r = await safeApi("/api/config", {ai_endpoint: endpoint, ai_model: model});
+  say("aiToast", r.ok ? "Saved" : (r.error || "Not saved"), !r.ok);
+  if (r.ok) loadAi();
+}
+$("aiSave").onclick = () => saveAi($("aiEndpoint").value.trim(), $("aiModel").value.trim());
+$("aiReset").onclick = () => aiDefaults && saveAi(aiDefaults.endpoint, aiDefaults.model);
 
 // ---------------------------------------------------------------- edit / delete from the Y2's QR code
 // The Y2's hold menu opens /?edit=<token> or /?delete=<token>: one song, one use, 10 minutes.

@@ -58,6 +58,8 @@ def handle_command(manager: DownloadManager, req: dict[str, Any]) -> dict[str, A
                 audio_format=str(audio_format) if audio_format is not None else None,
                 output_dir=str(output_dir) if output_dir is not None else None,
                 online_tags=online_tags,
+                ai_endpoint=str(req["ai_endpoint"]) if req.get("ai_endpoint") is not None else None,
+                ai_model=str(req["ai_model"]) if req.get("ai_model") is not None else None,
             )
             return {"ok": True, "config": cfg}
         if cmd == "issue_token":

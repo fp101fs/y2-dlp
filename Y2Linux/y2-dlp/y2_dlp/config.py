@@ -8,6 +8,10 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from .ai import DEFAULT_ENDPOINT as DEFAULT_AI_ENDPOINT
+from .ai import DEFAULT_MODEL as DEFAULT_AI_MODEL
+from .ai import check_endpoint, check_model
+
 VALID_FORMATS = ("m4a", "opus", "mp3")
 DEFAULT_SDCARD_ROOT = "/media/sd"
 DEFAULT_OUTPUT_DIR = "/media/sd/Music/y2-dlp"
@@ -43,6 +47,12 @@ class Config:
     # Look up album, year, genre, track number and square cover art on
     # iTunes for ordinary uploads (y2_dlp/lookup.py, 0.2.4).
     online_tags: bool = True
+    # The chat model (y2_dlp/ai.py): any OpenAI-compatible endpoint; the
+    # default is Kilo Code's keyless gateway. The key is only for other
+    # endpoints, set in config.json by hand, and never shown on the page.
+    ai_endpoint: str = DEFAULT_AI_ENDPOINT
+    ai_model: str = DEFAULT_AI_MODEL
+    ai_api_key: str = ""
 
     def validate_output_dir(self, path: str) -> str:
         """Ensure media downloads only target microSD unless explicitly overridden for tests."""
@@ -94,6 +104,10 @@ class Config:
             "queue_file": self.queue_file,
             "listen_port": self.listen_port,
             "online_tags": self.online_tags,
+            "ai_endpoint": self.ai_endpoint,
+            "ai_model": self.ai_model,
+            "ai_default_endpoint": DEFAULT_AI_ENDPOINT,
+            "ai_default_model": DEFAULT_AI_MODEL,
         }
 
     def save(self) -> None:
@@ -105,7 +119,11 @@ class Config:
             "output_dir": self.output_dir,
             "listen_port": self.listen_port,
             "online_tags": self.online_tags,
+            "ai_endpoint": self.ai_endpoint,
+            "ai_model": self.ai_model,
         }
+        if self.ai_api_key:
+            payload["ai_api_key"] = self.ai_api_key
         tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         os.replace(tmp, target)
 
@@ -152,6 +170,12 @@ class Config:
                             cfg.listen_port = port
                     if isinstance(data.get("online_tags"), bool):
                         cfg.online_tags = data["online_tags"]
+                    if "ai_endpoint" in data:
+                        cfg.ai_endpoint = check_endpoint(str(data["ai_endpoint"]))
+                    if "ai_model" in data:
+                        cfg.ai_model = check_model(str(data["ai_model"]))
+                    if isinstance(data.get("ai_api_key"), str):
+                        cfg.ai_api_key = data["ai_api_key"].strip()
             except (OSError, ValueError, TypeError):
                 pass
         return cfg
