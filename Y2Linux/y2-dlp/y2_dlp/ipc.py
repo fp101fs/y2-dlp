@@ -9,7 +9,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from .library import Library
+from .ai_job import song_paths
+from .library import Library, library_roots
 from .queue import DownloadManager
 
 
@@ -62,6 +63,20 @@ def handle_command(manager: DownloadManager, req: dict[str, Any]) -> dict[str, A
                 ai_model=str(req["ai_model"]) if req.get("ai_model") is not None else None,
             )
             return {"ok": True, "config": cfg}
+        if cmd == "ai_retag":
+            paths = req.get("paths")
+            if not isinstance(paths, (list, str)):
+                return {"ok": False, "error": "paths must be a list of songs or folders"}
+            return start_ai_retag(manager, paths)
+        if cmd == "ai_retag_all":
+            return start_ai_retag(manager, library_roots())
+        if cmd == "ai_retag_cancel":
+            cancelled = manager.ai_job.cancel()
+            return {"ok": True, "cancelled": cancelled, "ai_retag": manager.ai_job.snapshot()}
+        if cmd == "ai_undo":
+            if not manager.ai_job.undo():
+                return {"ok": False, "error": BUSY}
+            return {"ok": True, "ai_retag": manager.ai_job.snapshot()}
         if cmd == "issue_token":
             return issue_token(manager, req)
         if cmd == "update_yt_dlp":
@@ -70,6 +85,20 @@ def handle_command(manager: DownloadManager, req: dict[str, Any]) -> dict[str, A
         return {"ok": False, "error": f"Unknown command: {cmd}"}
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": str(exc)}
+
+
+BUSY = "Fixing tags with AI is already running"
+
+
+def start_ai_retag(manager: DownloadManager, paths: list[Any] | str) -> dict[str, Any]:
+    """Start the AI re-tag job over songs and folders of the library.
+    Progress then shows in the status under "ai_retag"."""
+    songs, ignored = song_paths(paths)
+    if not songs:
+        return {"ok": False, "error": "No songs to fix", "ignored": ignored}
+    if not manager.ai_job.start(songs):
+        return {"ok": False, "error": BUSY}
+    return {"ok": True, "total": len(songs), "ignored": ignored, "ai_retag": manager.ai_job.snapshot()}
 
 
 def issue_token(manager: DownloadManager, req: dict[str, Any]) -> dict[str, Any]:

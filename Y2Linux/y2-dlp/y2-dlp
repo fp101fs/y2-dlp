@@ -67,6 +67,22 @@ def main(argv: list[str] | None = None) -> int:
         help="also look songs up on iTunes: album, year, genre, track number, square cover art",
     )
 
+    p_ai = sub.add_parser(
+        "ai-retag",
+        help="Fix song tags with the AI (songs or folders; none = the whole library)",
+        description="The daemon asks the AI for each song's title, artist, album, year, genre and "
+        "track number and writes the ones it is sure of (with online tags on, also an iTunes "
+        "cover when the match agrees). Progress shows in 'status' under ai_retag; 'ai-undo' puts "
+        "the last run back. --dry-run asks the AI here and only prints what would change.",
+    )
+    p_ai.add_argument("paths", nargs="*", help="song files or folders (default: the whole library)")
+    p_ai.add_argument("--dry-run", action="store_true", help="print the changes, write nothing")
+    p_ai.add_argument("--wait", action="store_true", help="follow the job until it ends")
+    p_aicancel = sub.add_parser("ai-retag-cancel", help="Stop the running AI re-tag job")
+    p_aicancel.add_argument("--wait", action="store_true", help="wait until it has stopped")
+    p_aiundo = sub.add_parser("ai-undo", help="Put back the tags of the last AI re-tag run")
+    p_aiundo.add_argument("--wait", action="store_true", help="follow the undo until it ends")
+
     p_online = sub.add_parser(
         "online-tags", help="Look up tags and cover art on iTunes for new downloads (on/off)"
     )
@@ -78,6 +94,10 @@ def main(argv: list[str] | None = None) -> int:
         from y2_dlp.retag import run as run_retag
 
         return run_retag(args.dir, args.apply, online=args.online)
+    if args.cmd == "ai-retag" and args.dry_run:
+        from y2_dlp.ai_cli import dry_run
+
+        return dry_run(cfg, [os.path.abspath(p) for p in args.paths])
     if args.cmd == "status":
         payload = {"cmd": "status"}
     elif args.cmd == "add":
@@ -98,6 +118,13 @@ def main(argv: list[str] | None = None) -> int:
         payload = {"cmd": "update_yt_dlp"}
     elif args.cmd == "format":
         payload = {"cmd": "set_config", "audio_format": args.audio_format}
+    elif args.cmd == "ai-retag":
+        paths = [os.path.abspath(p) for p in args.paths]
+        payload = {"cmd": "ai_retag", "paths": paths} if paths else {"cmd": "ai_retag_all"}
+    elif args.cmd == "ai-retag-cancel":
+        payload = {"cmd": "ai_retag_cancel"}
+    elif args.cmd == "ai-undo":
+        payload = {"cmd": "ai_undo"}
     elif args.cmd == "online-tags":
         payload = {"cmd": "set_config", "online_tags": args.state == "on"}
     else:
@@ -109,6 +136,16 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"ok": False, "error": f"Daemon unreachable: {exc}"}))
         return 1
     print(json.dumps(resp, indent=2))
+    if resp.get("ok") and getattr(args, "wait", False):
+        from y2_dlp.ai_cli import follow
+
+        try:
+            return follow(lambda payload: send_ipc_request(args.socket, payload))
+        except KeyboardInterrupt:
+            return 130  # the job goes on in the daemon
+        except OSError as exc:
+            print(json.dumps({"ok": False, "error": f"Daemon unreachable: {exc}"}))
+            return 1
     return 0 if resp.get("ok") else 1
 
 

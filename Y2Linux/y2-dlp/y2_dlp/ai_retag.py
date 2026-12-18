@@ -560,7 +560,13 @@ def _count_lines(path: str) -> int:
         return 0
 
 
-def undo_last(library: Library, undo_path: str) -> dict[str, int]:
+def undo_runs(undo_path: str) -> int:
+    """How many runs the log can still undo."""
+    return len({r["run"] for r in _read_log(undo_path)})
+
+
+def undo_last(library: Library, undo_path: str,
+              progress: Callable[[int, int], None] | None = None) -> dict[str, int]:
     """Put back the tags the last run changed, newest song first. A field
     changed again since (it no longer holds what the run wrote) is left as
     it is; so is a song that is gone. The run then leaves the log.
@@ -571,7 +577,9 @@ def undo_last(library: Library, undo_path: str) -> dict[str, int]:
     last = records[-1]["run"]
     mine = [r for r in records if r["run"] == last]
     restored = skipped = 0
-    for rec in reversed(mine):
+    for done, rec in enumerate(reversed(mine)):
+        if progress is not None:
+            progress(done, len(mine))
         path = rec["path"]
         try:
             library.check(path)
@@ -596,6 +604,8 @@ def undo_last(library: Library, undo_path: str) -> dict[str, int]:
             continue
         library.write_tags(path, back, art=art, drop_art=drop)
         restored += 1
+    if progress is not None:
+        progress(len(mine), len(mine))
     rest = [r for r in records if r["run"] != last]
 
     def forget() -> None:

@@ -9,7 +9,10 @@ progress in status.json under "ai_retag":
 
 States: idle (never ran), running, waiting (the AI's rate limit: the job
 sleeps and goes on by itself; `resume_in` says how long), cancelling, and
-at the end done, cancelled or error (`message` says why). A failure to reach
+at the end done, cancelled or error (`message` says why). An undo of the
+last run is a job too: undoing, then undone (`fixed` = songs put back,
+`skipped` = songs changed since or gone) or error. `undo_runs` says how
+many runs can still be undone. A failure to reach
 the AI is tried again a few times before the job gives up; a read-only card
 stops it at once. "skipped" counts the songs left as they were: the AI was
 unsure, nothing would change, or the file could not be read or written.
@@ -23,13 +26,14 @@ is asked to rescan the library.
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 from typing import Any, Callable, Sequence
 
 from . import ai, ai_retag, reborn_ctl
 from .config import Config
-from .library import Library
+from .library import AUDIO_EXTS, Library, audio_paths, inside, library_roots
 from .sdcard import WriteWindow
 from .workload import WorkloadLease
 
@@ -38,7 +42,28 @@ RETRY_WAIT = 30.0  # seconds between them
 MIN_WAIT = 1.0
 IDLE_CLOSE = 10.0  # seconds without a write before the card goes back to read-only
 
-RUNNING = ("running", "waiting", "cancelling")
+RUNNING = ("running", "waiting", "cancelling", "undoing")
+
+
+def song_paths(paths: Sequence[str] | str, roots: Sequence[str] | None = None) -> tuple[list[str], int]:
+    """The library songs `paths` name: a song file stays itself, a folder
+    gives every song under it (in name order). Returns (songs, ignored):
+    ignored counts names that are not a song or folder of the library."""
+    roots = list(roots) if roots is not None else library_roots()
+    if isinstance(paths, str):
+        paths = [paths]
+    out: list[str] = []
+    ignored = 0
+    for p in paths:
+        if not isinstance(p, str) or not p or not inside(p, roots):
+            ignored += 1
+        elif os.path.isdir(p):
+            out.extend(sorted(audio_paths([p])))
+        elif os.path.isfile(p) and p.lower().endswith(AUDIO_EXTS):
+            out.append(p)
+        else:
+            ignored += 1
+    return list(dict.fromkeys(out)), ignored
 
 
 class SharedWindow:
@@ -121,6 +146,7 @@ class AiRetagJob:
         library_fn: Callable[[Callable[[], Any]], Library] = lambda window_fn: Library(window_fn=window_fn),
         covers_fn: Callable[[Config], Any] = lambda cfg: ai_retag.Covers(enabled=cfg.online_tags),
         propose: Callable[..., Any] = ai_retag.propose_many,
+        undo: Callable[..., dict[str, int]] = ai_retag.undo_last,
         rescan: Callable[[], Any] = reborn_ctl.scan,
         lease_fn: Callable[[], Any] = WorkloadLease,
         window_fn: Callable[[], Any] = WriteWindow,
@@ -135,6 +161,7 @@ class AiRetagJob:
         self._library_fn = library_fn
         self._covers_fn = covers_fn
         self._propose = propose
+        self._undo = undo
         self._rescan = rescan
         self._lease_fn = lease_fn
         self._window_fn = window_fn
@@ -147,6 +174,7 @@ class AiRetagJob:
         self._lock = threading.Lock()
         self._state: dict[str, Any] = self._fresh("idle", 0)
         self._resume_at = 0.0
+        self._undo_runs: int | None = None  # read from the log when first asked
 
     @staticmethod
     def _fresh(state: str, total: int) -> dict[str, Any]:
@@ -175,10 +203,24 @@ class AiRetagJob:
         self._spawn(lambda: self.run(todo))
         return True
 
-    def cancel(self) -> bool:
-        """Stop the running job after the song (or AI answer) in hand."""
+    def undo(self) -> bool:
+        """Put back the tags of the last run, in the background. False if a
+        job (or undo) is running."""
         with self._lock:
-            if self._state["state"] not in RUNNING:
+            if self._state["state"] in RUNNING:
+                return False
+            self._cancel.clear()
+            self._state = self._fresh("undoing", 0)
+            self._state["started_at"] = time.time()
+        self._changed()
+        self._spawn(self.run_undo)
+        return True
+
+    def cancel(self) -> bool:
+        """Stop the running job after the song (or AI answer) in hand. An
+        undo is not stopped."""
+        with self._lock:
+            if self._state["state"] not in RUNNING or self._state["state"] == "undoing":
                 return False
             self._state["state"] = "cancelling"
             self._cancel.set()
@@ -191,7 +233,16 @@ class AiRetagJob:
             out["running"] = out["state"] in RUNNING
             out["resume_in"] = (max(0, round(self._resume_at - self._clock()))
                                 if out["state"] == "waiting" else 0)
+            if self._undo_runs is None:
+                self._undo_runs = self._count_runs()
+            out["undo_runs"] = self._undo_runs
         return out
+
+    def _count_runs(self) -> int:
+        try:
+            return ai_retag.undo_runs(self.cfg.ai_undo_path)
+        except Exception:  # noqa: BLE001 - unreadable log: nothing to undo
+            return 0
 
     # -- the job -----------------------------------------------------------
     def run(self, paths: list[str]) -> None:
@@ -205,10 +256,40 @@ class AiRetagJob:
             end, message = "error", f"Stopped: {exc}"
         finally:
             shared.shut()
+        self._finish(end, message)
+
+    def run_undo(self) -> None:
+        """Undo the last run (undo() runs it in a thread)."""
+        shared = SharedWindow(self._window_fn, timer_fn=self._timer_fn)
+        end, message = "undone", ""
+        try:
+            with self._lease_fn():
+                library = self._library_fn(shared.handle)
+                result = self._undo(library, self.cfg.ai_undo_path, progress=self._undo_progress)
+            with self._lock:
+                self._state.update(fixed=result["restored"], skipped=result["skipped"])
+            if not result["restored"] and not result["skipped"]:
+                message = "Nothing to undo"
+        except PermissionError as exc:
+            end, message = "error", str(exc)
+        except Exception as exc:  # noqa: BLE001
+            end, message = "error", f"Stopped: {exc}"
+        finally:
+            shared.shut()
+        self._finish(end, message)
+
+    def _undo_progress(self, done: int, total: int) -> None:
+        with self._lock:
+            self._state.update(done=done, total=total)
+        self._changed()
+
+    def _finish(self, end: str, message: str) -> None:
+        runs = self._count_runs()
         with self._lock:
             fixed = self._state["fixed"]
             self._state.update(state=end, message=message, current="", finished_at=time.time())
             self._resume_at = 0.0
+            self._undo_runs = runs
         if fixed:
             try:
                 self._rescan()
