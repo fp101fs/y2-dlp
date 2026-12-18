@@ -228,6 +228,9 @@ pub struct Canvas {
     pub(crate) skin_captions: bool,
     /// A skin's sprite sheet was drawn: the next frame differs (Y2Reborn #141).
     pub(crate) animated: bool,
+    /// When the next moving picture is due (a sprite sheet's next frame, the bubbles' next
+    /// step): the main loop wakes for it then, so the motion plays at a steady rate.
+    pub(crate) frame_due: Option<std::time::Duration>,
     /// Where Cover Flow's captions ride while the row glides, for a skin's
     /// own captions: how far right of the centre and how much they show
     /// (Y2Reborn #112). `None` at rest or off Cover Flow.
@@ -322,12 +325,18 @@ impl Default for Canvas {
 }
 
 impl Canvas {
+    /// Something moving on its own wants a new frame in `after` (the soonest wish wins).
+    pub(crate) fn frame_in(&mut self, after: std::time::Duration) {
+        self.animated = true;
+        self.frame_due = Some(self.frame_due.map_or(after, |due| due.min(after)));
+    }
     pub fn new() -> Self {
         Self {
             draw: Vec::with_capacity(1200),
             moving: Vec::new(),
             skin_captions: false,
             animated: false,
+            frame_due: None,
             flow_caption: None,
         }
     }
@@ -337,6 +346,7 @@ impl Canvas {
             moving: Vec::new(),
             skin_captions: false,
             animated: false,
+            frame_due: None,
             flow_caption: None,
         }
     }

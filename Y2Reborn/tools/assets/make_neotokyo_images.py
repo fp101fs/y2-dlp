@@ -874,7 +874,7 @@ def tonearm():
 
 # ---------------------------------------------------------------- robot arm
 ARM_BOX = (0, 72, 264, 336)        # screen box of the arm's sprite sheet
-ARM_FRAME = 120                    # each frame 120 x 120 (sheet 480 x 360)
+ARM_FRAME = 112                    # each frame 112 x 112 (sheets 448 x 336: three fit the atlas)
 SHOULDER_H = 40.0
 UPPER, FORE = 96.0, 92.0
 
@@ -939,7 +939,8 @@ def arm_pose(cv, target, grip_open, record=None, rec_on_platter=False):
     # gripper: two fingers
     d = (w - e) / np.linalg.norm(w - e)
     side = np.cross(d, (0, 0, 1)); side = side / (np.linalg.norm(side) or 1)
-    spread = 13 if grip_open else 8
+    # open 13, closed 8; a number in between while the fingers move
+    spread = 8 + 5 * float(grip_open)
     for sgn in (-1, 1):
         a = w + side * sgn * 4
         b = w + d * 18 + side * sgn * spread
@@ -949,7 +950,10 @@ def arm_pose(cv, target, grip_open, record=None, rec_on_platter=False):
         joint(cv, w + (0, 0, 2), 6, (0.3, 0.3, 0.35), ring=MAG)
 
 
-def render_arm_sheet():
+def arm_frames():
+    """The arm's change of record, frame by frame at CHANGE_FPS: every pose eased (slow in, slow
+    out), the carried record on a smooth curve. Returns (target, grip 0..1 open, held, on) for
+    each of ARM_FRAMES frames; the last is the rest pose it holds between songs."""
     REST = np.array([22.0, -112.0, 76.0])
     TOP = STACK_TOP + 14                      # the gripper above the top record's centre
     ABOVE_STACK = np.array([STACK[0], STACK[1], TOP + 16])
@@ -957,36 +961,62 @@ def render_arm_sheet():
     OVER = np.array([0.0, 0.0, 98.0])
     LOW = np.array([0.0, 0.0, 46.0])
     DOWN = np.array([0.0, 0.0, 14.0])
+    SWING = [AT_STACK, np.array([-112.0, -176.0, 140.0]), np.array([-74.0, -128.0, 138.0]),
+             np.array([-26.0, -60.0, 122.0]), OVER]
 
-    def lerp(a, b, t):
-        t = 0.5 - 0.5 * math.cos(math.pi * t)
-        return a + (b - a) * t
+    def ease(t):
+        t = min(1.0, max(0.0, t))
+        return 0.5 - 0.5 * math.cos(math.pi * t)
 
-    def held(w):
-        return (w - (0, 0, 14), (0, 0, 1))
+    def spline(points, t):
+        """Catmull-Rom through `points` at 0..1 (ends held)."""
+        n = len(points) - 1
+        f = min(n - 1e-9, max(0.0, t * n))
+        i = int(f)
+        u = f - i
+        p0 = points[max(i - 1, 0)]
+        p1, p2 = points[i], points[i + 1]
+        p3 = points[min(i + 2, n)]
+        return 0.5 * ((2 * p1) + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u
+                      + (-p0 + 3 * p1 - 3 * p2 + p3) * u * u * u)
 
-    frames = [
-        dict(t=lerp(REST, ABOVE_STACK, 0.45), grip=True),
-        dict(t=ABOVE_STACK, grip=True),
-        dict(t=AT_STACK, grip=True),
-        dict(t=AT_STACK, grip=False, held=True),
-        dict(t=np.array([-112.0, -176.0, 140.0]), grip=False, held=True),
-        dict(t=np.array([-74.0, -128.0, 138.0]), grip=False, held=True),
-        dict(t=np.array([-26.0, -60.0, 122.0]), grip=False, held=True),
-        dict(t=OVER, grip=False, held=True),
-        dict(t=LOW, grip=False, held=True),
-        dict(t=DOWN, grip=True, on=True),
-        dict(t=lerp(DOWN, REST, 0.5), grip=True, on=True),
-        dict(t=REST, grip=True),
+    # (first frame, last frame, pose at 0..1): the timeline in frames
+    last = ARM_FRAMES - 1
+    k = last / 35.0                            # laid out for 36 frames; scales with ARM_FRAMES
+    stages = [
+        (0, 7, lambda t: (REST + (ABOVE_STACK - REST) * ease(t), 1.0, False, False)),      # reach
+        (7, 10, lambda t: (ABOVE_STACK + (AT_STACK - ABOVE_STACK) * ease(t), 1.0, False, False)),  # down
+        (10, 12, lambda t: (AT_STACK, 1.0 - ease(t), t >= 0.5, False)),                      # grab
+        (12, 24, lambda t: (spline(SWING, ease(t)), 0.0, True, False)),                     # lift, swing
+        (24, 29, lambda t: (spline([OVER, LOW, DOWN], ease(t)), 0.0, True, False)),         # set down
+        (29, 30, lambda t: (DOWN, ease(t), t < 0.5, t >= 0.5)),                              # let go
+        (30, 35, lambda t: (DOWN + (REST - DOWN) * ease(t), 1.0, False, True)),             # back
     ]
-    sheet = Image.new("RGBA", (ARM_FRAME * 4, ARM_FRAME * 3), (0, 0, 0, 0))
+    out = []
+    for f in range(ARM_FRAMES):
+        x = f / k
+        for a, b, pose in stages:
+            if x <= b + 1e-9:
+                out.append(pose((x - a) / (b - a)))
+                break
+    return out
+
+
+def render_arm_sheets():
+    """The arm's frames in sheets of 4 x 3 (the first sheet, then the ones `then` names)."""
     bw, bh = ARM_BOX[2] - ARM_BOX[0], ARM_BOX[3] - ARM_BOX[1]
-    for i, f in enumerate(frames):
+    per = 12
+    sheets = []
+    for i, (target, grip, held, on) in enumerate(arm_frames()):
+        if i % per == 0:
+            sheets.append(Image.new("RGBA", (ARM_FRAME * 4, ARM_FRAME * 3), (0, 0, 0, 0)))
         cv = Canvas(bw, bh, ARM_BOX[0], ARM_BOX[1])
-        arm_pose(cv, f["t"], f["grip"], held(f["t"]) if f.get("held") else None, f.get("on", False))
+        record = (target - (0, 0, 14), (0, 0, 1)) if held else None
+        arm_pose(cv, target, grip, record, on)
         im = cv.image().resize((ARM_FRAME, ARM_FRAME), Image.LANCZOS)
-        sheet.paste(im, ((i % 4) * ARM_FRAME, (i // 4) * ARM_FRAME))
-    return sheet
+        j = i % per
+        sheets[-1].paste(im, ((j % 4) * ARM_FRAME, (j // 4) * ARM_FRAME))
+    return sheets
 
 
 # ---------------------------------------------------------------- machinery
@@ -1148,20 +1178,45 @@ def render_flicker():
 
 
 # ---------------------------------------------------------------- small parts
-def tube(w, h, color, lit):
-    """A vertical neon tube for a level bar: dim glass (track) or lit."""
-    cv = Canvas(w, h)
-    m = cv.mask()
-    ImageDraw.Draw(m).rounded_rectangle([w * SS * 0.3, SS, w * SS * 0.7, h * SS - SS], radius=w * SS * 0.2, fill=255)
+TUBE_Z = (40.0, 172.0)     # the side tubes' ends on the jukebox face (world Z)
+TUBE_PX = 4.0              # the glass's width on screen at mid height (as the flat tubes had)
+
+
+def tube_box(x):
+    """Screen box of the side tube at world X on the jukebox face (with room for its glow)."""
+    pts = [proj(jb_front(x + dx, z)) for dx in (-6, 6) for z in TUBE_Z]
+    x0 = math.floor(min(p[0] for p in pts)) - 3
+    x1 = math.ceil(max(p[0] for p in pts)) + 3
+    y0 = math.floor(min(p[1] for p in pts)) - 1
+    y1 = math.ceil(max(p[1] for p in pts)) + 1
+    return (x0, y0, x1, y1)
+
+
+def face_tube(x, color, lit):
+    """The side tube at world X drawn ON the jukebox face, in the scene's perspective: its glass
+    a quad between the face's projected corners, slanting and narrowing as the face does. Drawn in
+    its screen box so a level bar can reveal it from the bottom."""
+    x0, y0, x1, y1 = tube_box(x)
+    cv = Canvas(x1 - x0, y1 - y0, x0, y0)
+    mid = jb_front(x, sum(TUBE_Z) / 2)
+    hw = TUBE_PX / 2 * depth(mid) / DIST       # world half-width giving TUBE_PX on screen
+    z0, z1 = TUBE_Z[0] + 2, TUBE_Z[1] - 2
+    quad = [proj(jb_front(x - hw, z1)), proj(jb_front(x + hw, z1)),
+            proj(jb_front(x + hw, z0)), proj(jb_front(x - hw, z0))]
+    m = cv.poly_mask(quad)
+    # rounded ends: a small disc at each end in the face's plane
+    for z in (z0, z1):
+        ImageDraw.Draw(m).polygon([cv.xy(proj(p)) for p in ring3(jb_front(x, z), (1, 0, 0), (0, 0, 1), hw, 24)],
+                                  fill=255)
     if lit:
-        cv.add(blur(m, w * 0.25), color, 0.9)
+        cv.add(blur(m, TUBE_PX * 0.6), color, 0.9)
         cv.paint(m, np.clip(color * 0.8 + 0.2, 0, 1), 0.95)
         core = m.filter(ImageFilter.MinFilter(5))
         cv.add(core, np.clip(color * 0.3 + 0.7, 0, 1), 0.9)
     else:
         cv.paint(m, color * 0.18 + 0.03, 0.9)
-        hl = cv.mask()
-        ImageDraw.Draw(hl).line([(w * SS * 0.42, 3 * SS), (w * SS * 0.42, h * SS - 3 * SS)], fill=255, width=SS)
+        hl = cv.poly_mask([proj(jb_front(x - hw * 0.25, z1 - 2)), proj(jb_front(x - hw * 0.05, z1 - 2)),
+                           proj(jb_front(x - hw * 0.05, z0 + 2)), proj(jb_front(x - hw * 0.25, z0 + 2))])
         cv.paint(hl, (0.5, 0.5, 0.6), 0.35)
     return cv
 
@@ -1247,8 +1302,8 @@ def speaker_glow(size):
 # =====================================================================
 #  skin.json: every position comes from the same camera as the pictures
 # =====================================================================
-CHANGE_FPS = 8            # the arm sheet: 12 frames at 8 fps; the real
-ARM_FRAMES = 12           # record shows from its last frame on
+CHANGE_FPS = 15           # the arm: 36 frames at 15 fps in three sheets; the
+ARM_FRAMES = 36           # real record shows from its last frame on
 
 
 def layout(vbox, abox, fbox):
@@ -1261,13 +1316,13 @@ def layout(vbox, abox, fbox):
     E.append(img("gears", GEAR_BOX, frames=12, rows=3, fps=12, **{"if": "playing"}))
     E.append(img("gears_idle", GEAR_BOX, **{"if": "!playing"}))
     # the jukebox's side tubes: bass on the left, highs on the right
-    for x, value, fill in ((JB["x0"] + 12, "level_bass", "tube_mag"), (JB["x1"] - 12, "level_high", "tube_cyan")):
-        top, bot = proj(jb_front(x, 172)), proj(jb_front(x, 40))
-        cx = round((top[0] + bot[0]) / 2)
-        y0, y1 = round(top[1]), round(bot[1])
-        E.append(img("tube_track", (cx - 5, y0, cx + 5, y1)))
-        E.append(dict(type="bar", x=cx - 5, y=y0, w=10, h=y1 - y0, value=value, vertical=True,
-                      track_image="tube_track", fill_image=fill, fill_mode="reveal", **{"if": "playing"}))
+    # (on the face, in its perspective: each tube's pictures are drawn slanted in its box)
+    for x, value, track, fill in ((JB["x0"] + 12, "level_bass", "tube_track", "tube_mag"),
+                                  (JB["x1"] - 12, "level_high", "tube_track_r", "tube_cyan")):
+        bx0, by0, bx1, by1 = tube_box(x)
+        E.append(img(track, (bx0, by0, bx1, by1)))
+        E.append(dict(type="bar", x=bx0, y=by0, w=bx1 - bx0, h=by1 - by0, value=value, vertical=True,
+                      track_image=track, fill_image=fill, fill_mode="reveal", **{"if": "playing"}))
     # speaker rings pulse with the bass and the mids
     for sx, value in ((218, "level_bass"), (286, "level_mid")):
         c = proj(jb_front(sx, 58))
@@ -1291,7 +1346,8 @@ def layout(vbox, abox, fbox):
     E.append(dict(type="bar", x=round(a[0]), y=round(a[1]), w=round(b[0] - a[0]), h=max(4, round(b[1] - a[1])),
                   value="level", fill_image="vu_fill", fill_mode="reveal", **{"if": "playing"}))
     # the robotic arm: once per new song, resting on its last frame
-    E.append(img("robot_arm", ARM_BOX, frames=ARM_FRAMES, rows=3, fps=CHANGE_FPS, once="track_change"))
+    E.append(img("robot_arm", ARM_BOX, frames=12, rows=3, fps=CHANGE_FPS, once="track_change",
+                 then=[f"robot_arm_{k}" for k in range(2, ARM_FRAMES // 12 + 1)]))
     # paused: the lights dim
     E.append(dict(type="rect", x=0, y=0, w=480, h=360, color="#000000/38", **{"if": "!playing"}))
     # HUD: glass panel, song, state
@@ -1360,7 +1416,7 @@ def layout(vbox, abox, fbox):
     }
     path = os.path.join(OUT, "..", "skin.json")
     with open(path, "w") as f:
-        json.dump(skin, f, indent=1, ensure_ascii=False)
+        json.dump(skin, f, indent=2, ensure_ascii=False)
         f.write("\n")
     print("  wrote", os.path.abspath(path), len(E), "elements")
 
@@ -1373,14 +1429,17 @@ def main():
     save(vinyl_top(vbox), "vinyl_top.png")
     arm, abox = tonearm()
     save(arm, "tonearm.png")
-    save(render_arm_sheet(), "robot_arm.png", "12 frames, 4 x 3")
+    for k, sheet in enumerate(render_arm_sheets()):
+        save(sheet, "robot_arm.png" if k == 0 else f"robot_arm_{k + 1}.png", "12 frames, 4 x 3")
     save(render_gears(), "gears.png", "12 frames, 4 x 3")
     save(render_gears(idle=True), "gears_idle.png")
     fl, fbox = render_flicker()
     save(fl, "sign_flicker.png", "8 frames, 4 x 2")
-    save(tube(10, 120, MAG, False), "tube_track.png")
-    save(tube(10, 120, MAG, True), "tube_mag.png")
-    save(tube(10, 120, CYAN, True), "tube_cyan.png")
+    left, right = JB["x0"] + 12, JB["x1"] - 12
+    save(face_tube(left, MAG, False), "tube_track.png")
+    save(face_tube(right, MAG, False), "tube_track_r.png")
+    save(face_tube(left, MAG, True), "tube_mag.png")
+    save(face_tube(right, CYAN, True), "tube_cyan.png")
     save(led_seg(8, 6, np.array([0.2, 1.0, 0.6])), "led_green.png")
     save(led_seg(8, 6, AMBER), "led_amber.png")
     save(vu_strip(56, 9), "vu_fill.png")

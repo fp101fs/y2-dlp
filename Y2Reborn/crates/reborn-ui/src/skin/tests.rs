@@ -1466,6 +1466,12 @@ fn a_sprite_sheet_steps_its_frames_while_it_shows() {
     let first = frame(&ui, &m).expect("drawn");
     assert_eq!(first[2], 16, "one frame of the 64 px sheet");
     assert!(ui.animating());
+    // The loop wakes when the next of the 15-fps frames is due, never later than a frame away.
+    let gap = ui.animation_gap().expect("a sheet asks for its next frame");
+    assert!(
+        gap > std::time::Duration::ZERO && gap <= std::time::Duration::from_micros(66_700),
+        "{gap:?}"
+    );
     let mut seen = std::collections::BTreeSet::new();
     for _ in 0..40 {
         seen.insert(frame(&ui, &m).unwrap()[0]);
@@ -1475,6 +1481,7 @@ fn a_sprite_sheet_steps_its_frames_while_it_shows() {
     m.playback = PlaybackState::Paused;
     assert!(frame(&ui, &m).is_none());
     assert!(!ui.animating(), "no sheet on screen, no redraws");
+    assert_eq!(ui.animation_gap(), None);
     for (images, element, problem) in [
         ("64x16", r#""frames": 5"#, "not 5 frames"),
         ("64x16", r#""fps": 4"#, "\"fps\" needs \"frames\""),
@@ -2466,12 +2473,47 @@ fn a_tilted_cover_lies_flat_with_its_near_edge_wider() {
     );
 }
 
-/// The record-player skins (Mecha-DJ, Neo-Tokyo Jukebox) load from their real files: every picture
+/// A cover on a wall in perspective (`corners`): its corners land on the four points given.
+#[test]
+fn a_cover_with_corners_sits_on_the_quadrilateral_given() {
+    let skin = compile_test(
+        r##"{"now_playing": [{"type": "art", "x": 0, "y": 0, "size": 100, "corners": [[300, 60], [420, 40], [420, 230], [300, 200]]}]}"##,
+    )
+    .unwrap();
+    let ui = skinned(skin);
+    let tracks = library(1);
+    let mut m = model(Screen::NowPlaying);
+    m.replace_queue(tracks.clone(), 0).unwrap();
+    let quads = ui.draw(&m, &tracks, true);
+    let art: Vec<_> = quads
+        .iter()
+        .filter(|q| q.tex == reborn_graphics::Tex::Art)
+        .collect();
+    assert!(!art.is_empty(), "the cover");
+    let points: Vec<[f32; 2]> = art
+        .iter()
+        .flat_map(|q| q.warp.expect("in perspective").corners)
+        .collect();
+    for want in [[300., 60.], [420., 40.], [420., 230.], [300., 200.]] {
+        assert!(
+            points
+                .iter()
+                .any(|p| (p[0] - want[0]).abs() < 0.5 && (p[1] - want[1]).abs() < 0.5),
+            "{want:?} in {points:?}"
+        );
+    }
+    assert!(
+        trouble(r##"{"now_playing": [{"type": "art", "size": 10, "corners": [[0, 0], [1, 0], [1, 1], [0, 1e9]]}]}"##)
+            .contains("\"corners\" are four")
+    );
+}
+
+/// The picture skins (Neo-Tokyo Jukebox, Walker) load from their real files: every picture
 /// fits the atlas, every name is known, and no text is unreadable.
 #[test]
 fn the_new_picture_skins_load_cleanly_from_their_files() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skins");
-    for id in ["mecha-dj", "neotokyo", "walker"] {
+    for id in ["neotokyo", "walker"] {
         let dir = root.join(id);
         let text = std::fs::read_to_string(dir.join("skin.json")).unwrap();
         let value: serde_json::Value = serde_json::from_str(&text).unwrap();

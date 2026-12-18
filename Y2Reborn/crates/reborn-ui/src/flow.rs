@@ -11,6 +11,8 @@ const RATE: f32 = 15.;
 const SETTLED: f32 = 0.01;
 /// The cover's flight between Cover Flow and the album page.
 pub const TRANSITION_MS: f32 = 300.;
+/// Bubbles' pop: long enough to see the ring burst before the artist's page takes over.
+pub const POP_MS: f32 = 420.;
 
 #[derive(Default)]
 pub struct Flow {
@@ -99,12 +101,14 @@ pub enum TransitionKind {
 pub struct Transition {
     pub kind: TransitionKind,
     pub start: Instant,
+    /// How long it runs (`TRANSITION_MS`, Bubbles' pop `POP_MS`).
+    pub ms: f32,
 }
 
 impl Transition {
     /// 0..1 progress with ease-out-cubic; `None` once finished.
     pub fn progress(&self, now: Instant) -> Option<f32> {
-        let t = now.saturating_duration_since(self.start).as_secs_f32() * 1000. / TRANSITION_MS;
+        let t = now.saturating_duration_since(self.start).as_secs_f32() * 1000. / self.ms;
         (t < 1.).then(|| 1. - (1. - t.max(0.)).powi(3))
     }
 }
@@ -251,6 +255,7 @@ mod tests {
         let t = Transition {
             kind: TransitionKind::Open,
             start: t0,
+            ms: TRANSITION_MS,
         };
         assert_eq!(t.progress(t0), Some(0.));
         let mid = t.progress(t0 + Duration::from_millis(150)).unwrap();

@@ -211,8 +211,30 @@ def look_at(eye, target, up=(0, 1, 0)):
 def render(m: Model, meshes, view: np.ndarray, fov_deg: float, size: tuple[int, int],
            lights: dict[str, Any], ss: int = 2) -> Image.Image:
     """RGBA picture (straight alpha) of `meshes` from `view`."""
+    f = 0.5 * size[1] / math.tan(math.radians(fov_deg) / 2)
+    color, alpha, _ = raster(m, meshes, view, f, (size[0] / 2, size[1] / 2), size, lights, ss)
+    return to_image(color, alpha, size)
+
+
+def to_image(color: np.ndarray, alpha: np.ndarray, size: tuple[int, int]) -> Image.Image:
+    """A supersampled colour + coverage pair, LANCZOS-reduced to `size` (straight alpha)."""
+    rgba = np.dstack([np.clip(color, 0, 1) * alpha[..., None], alpha])
+    big = Image.fromarray((np.clip(rgba, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA")
+    small = big.resize(size, Image.LANCZOS)
+    arr = np.asarray(small).astype(np.float32)
+    a = arr[..., 3:4] / 255
+    rgb = np.where(a > 0.004, arr[..., :3] / np.maximum(a, 1e-3), 0)
+    return Image.fromarray(np.dstack([np.clip(rgb, 0, 255), arr[..., 3]]).astype(np.uint8), "RGBA")
+
+
+def raster(m: Model, meshes, view: np.ndarray, f: float, center: tuple[float, float],
+           size: tuple[int, int], lights: dict[str, Any], ss: int = 2):
+    """Colour (H, W, 3), coverage (H, W) and depth (H, W) at `ss` times `size`, from a pinhole camera
+    `view` with focal length `f` and principal point `center` (both in output pixels, the point
+    measured from the picture's top-left corner: a crop of a larger, shifted-lens view)."""
     w, h = size[0] * ss, size[1] * ss
-    f = 0.5 * h / math.tan(math.radians(fov_deg) / 2)
+    f = f * ss
+    pcx, pcy = center[0] * ss, center[1] * ss
     color = np.zeros((h, w, 3), np.float32)
     alpha = np.zeros((h, w), np.float32)
     zbuf = np.full((h, w), np.inf, np.float32)
@@ -232,8 +254,8 @@ def render(m: Model, meshes, view: np.ndarray, fov_deg: float, size: tuple[int, 
         P = mesh["P"]
         C = (view[:3, :3] @ P.T).T + view[:3, 3]
         z = -C[:, 2]
-        sx = w / 2 + f * C[:, 0] / np.maximum(z, 1e-6)
-        sy = h / 2 - f * C[:, 1] / np.maximum(z, 1e-6)
+        sx = pcx + f * C[:, 0] / np.maximum(z, 1e-6)
+        sy = pcy - f * C[:, 1] / np.maximum(z, 1e-6)
         N, UV = mesh["N"], mesh["UV"]
         # per-vertex lighting (Gouraud) with view-dependent specular
         V = eye - P; V /= np.maximum(np.linalg.norm(V, axis=1, keepdims=True), 1e-9)
@@ -246,6 +268,11 @@ def render(m: Model, meshes, view: np.ndarray, fov_deg: float, size: tuple[int, 
             fres = (1 - np.clip((Nf * V).sum(1), 0, 1)) ** 2.5
             rim += c * (np.clip(Nf @ d, 0, 1) * fres)[:, None]
         light = amb + lam * keyc
+        for lp, lc, lr in lights.get("points", []):
+            Ld = np.asarray(lp, float) - P
+            dist = np.maximum(np.linalg.norm(Ld, axis=1, keepdims=True), 1e-6)
+            fall = 1 / (1 + (dist / lr) ** 2)
+            light = light + np.asarray(lc, float) * np.clip((Nf * (Ld / dist)).sum(1, keepdims=True), 0, 1) * fall
         for tri in mesh["F"]:
             zs = z[tri]
             if (zs <= 0.01).any():
@@ -295,10 +322,4 @@ def render(m: Model, meshes, view: np.ndarray, fov_deg: float, size: tuple[int, 
             zbuf[ys_, xs_] = zz[ok]
             color[ys_, xs_] = col
             alpha[ys_, xs_] = 1.0
-    rgba = np.dstack([np.clip(color, 0, 1) * alpha[..., None], alpha])
-    big = Image.fromarray((rgba * 255 + 0.5).astype(np.uint8), "RGBA")
-    small = big.resize(size, Image.LANCZOS)
-    arr = np.asarray(small).astype(np.float32)
-    a = arr[..., 3:4] / 255
-    rgb = np.where(a > 0.004, arr[..., :3] / np.maximum(a, 1e-3), 0)
-    return Image.fromarray(np.dstack([np.clip(rgb, 0, 255), arr[..., 3]]).astype(np.uint8), "RGBA")
+    return color, alpha, zbuf

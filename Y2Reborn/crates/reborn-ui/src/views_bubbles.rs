@@ -19,10 +19,18 @@ use reborn_graphics::{Tex, CROP_UNIT};
 use std::{sync::OnceLock, time::Instant};
 
 const RING: u32 = 0xA8DCFFFF;
-const FOCUS_SIZE: f32 = 120.;
+const FOCUS_SIZE: f32 = 112.;
 /// The focused bubble's middle, and how far apart the bubbles rise.
-const MIDDLE: [f32; 2] = [240., 168.];
-const SPACING: f32 = 96.;
+const MIDDLE: [f32; 2] = [240., 162.];
+const SPACING: f32 = 48.;
+/// The bubbles keep between the status bar and the focused artist's name at the foot.
+const TOP: f32 = 42.;
+const BOTTOM: f32 = 294.;
+/// How far either side of the focused one they show (they fade out over the last stretch).
+const REACH: f32 = 3.2;
+/// The lanes the bubbles rise in, by their place in the list: alternate sides, near and far.
+const LANES: [f32; 4] = [-1.55, 1.55, -0.85, 0.85];
+const LANE: f32 = 108.;
 /// Slices of a round picture (each a strip of the cover between two chords).
 const SLICES: usize = 24;
 
@@ -31,11 +39,11 @@ fn clock() -> f32 {
     START.get_or_init(Instant::now).elapsed().as_secs_f32()
 }
 
-/// A bubble's own look: its size when not focused (70-100) and where its waves start.
+/// A bubble's own look: its size when not focused (54-74) and where its waves start.
 fn character(index: usize) -> (f32, f32) {
     let h = (index as u32).wrapping_mul(2_654_435_761);
     (
-        70. + (h % 31) as f32,
+        54. + (h % 21) as f32,
         (h >> 8) as f32 % std::f32::consts::TAU,
     )
 }
@@ -45,13 +53,18 @@ fn character(index: usize) -> (f32, f32) {
 fn place(index: usize, d: f32, t: f32) -> ([f32; 2], f32, f32) {
     let (own, phase) = character(index);
     let focus = (1. - d.abs()).max(0.);
-    let side = if index.is_multiple_of(2) { -1. } else { 1. };
+    let lane = LANES[index % LANES.len()];
     // Wandering left and right on its own slow wave; the focused one calms.
-    let sway = (t * 0.55 + phase).sin() * 22. * (1. - 0.75 * focus);
-    let x = MIDDLE[0] + side * 118. * d.abs().min(1.) + sway;
-    let y = MIDDLE[1] + d * SPACING + (t * 0.8 + phase).cos() * 5.;
+    let sway = (t * 0.55 + phase).sin() * 16. * (1. - 0.75 * focus);
+    let x = MIDDLE[0] + lane * LANE * d.abs().min(1.) + sway;
     let wobble = 1. + (t * 1.7 + phase).sin() * 0.025;
     let size = (own + (FOCUS_SIZE - own) * focus) * wobble;
+    let r = size / 2.;
+    // Rising on its own slow wave too, but never up under the status bar, down into the name
+    // or off the sides.
+    let y = MIDDLE[1] + d * SPACING + (t * 0.8 + phase).cos() * 5.;
+    let y = y.clamp(TOP + r, BOTTOM - r);
+    let x = x.clamp(r + 2., WIDTH - r - 2.);
     ([x, y], size, focus)
 }
 
@@ -149,7 +162,7 @@ pub fn artists(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interact
     let t = if ui.motion_fixed { 0. } else { clock() };
     let fade_in = s.landing.unwrap_or(1.);
     let base = s.pos.floor() as i64;
-    let list = rows(ui, m, tracks, base - 2, base + 3);
+    let list = rows(ui, m, tracks, base - 4, base + 5);
     // The far ones first, the focused one on top.
     let mut order: Vec<(usize, &Item, f32)> = list
         .iter()
@@ -160,12 +173,12 @@ pub fn artists(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interact
     for (index, row, d) in order {
         let ([x, mut y], size, focus) = place(index, d, t);
         // Out at the top, in from the bottom.
-        let mut alpha = (1. - (d.abs() - 1.6).max(0.)).clamp(0., 1.);
+        let mut alpha = (1. - (d.abs() - (REACH - 0.8)).max(0.) / 0.8).clamp(0., 1.);
         let focused = index == s.focus;
         if let Some(p) = s.landing {
             // Back from the artist: the bubble floats up into place, the others come back.
             if focused {
-                y += (1. - p) * 140.;
+                y = (y + (1. - p) * 140.).min(BOTTOM - size / 2.);
             } else {
                 alpha *= p;
             }
@@ -186,8 +199,10 @@ pub fn artists(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interact
         );
         if focused {
             focus_at = Some(at);
-            let label = text::fit(Face::S20, &row.label, 300.);
-            let below = y + size / 2. + 18.;
+            // The name in the band at the foot, under every bubble.
+            let label = text::fit(Face::S20, &row.label, 440.);
+            let below = BOTTOM + 18.;
+            let x = MIDDLE[0];
             c.text_center(
                 x,
                 below + Face::S20.mid_offset(),
@@ -195,7 +210,7 @@ pub fn artists(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interact
                 Face::S20,
                 fade(color::TEXT, focus * fade_in),
             );
-            let more = text::fit(Face::R13, &row.secondary, 300.);
+            let more = text::fit(Face::R13, &row.secondary, 440.);
             c.text_center(
                 x,
                 below + 22. + Face::R13.mid_offset(),
@@ -211,8 +226,8 @@ pub fn artists(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interact
         }
     }
     if !ui.motion_fixed {
-        // They drift for as long as they show (the calm redraw rate).
-        c.animated = true;
+        // They drift for as long as they show, a step every 34 ms (≈30 fps, the calm frame gap).
+        c.frame_in(std::time::Duration::from_millis(34));
     }
     if let Some((i, track)) = ui
         .row_at(m, tracks, s.focus)
@@ -229,15 +244,27 @@ pub fn artists(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interact
 /// The artist's page in its first moments after Select: the bubble's ring bursts into droplets
 /// that fly apart and fade, the picture swells to fill the screen and fades, and the page (the
 /// quads from `start`) rises and fades in under it.
-pub(crate) fn pop(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], start: usize, t: f32) {
+pub(crate) fn pop(
+    c: &mut Canvas,
+    ui: &Ui,
+    m: &AppModel,
+    tracks: &[Track],
+    start: usize,
+    eased: f32,
+) {
+    // The time itself (the flight's progress is eased out): the burst takes the first half, the
+    // page comes in over the second.
+    let t = 1. - (1. - eased.clamp(0., 1.)).cbrt();
+    let page = ((t - 0.4) / 0.6).clamp(0., 1.);
+    let page = page * page * (3. - 2. * page);
     let rest = c.draw.len();
     for q in &mut c.draw[start..rest] {
-        q.y += (1. - t) * 24.;
-        let a = ((q.color & 0xff) as f32 * t).round() as u32;
+        q.y += (1. - page) * 24.;
+        let a = ((q.color & 0xff) as f32 * page).round() as u32;
         q.color = q.color & !0xff | a;
         if let Some(w) = &mut q.warp {
             for p in &mut w.corners {
-                p[1] += (1. - t) * 24.;
+                p[1] += (1. - page) * 24.;
             }
         }
     }
@@ -250,8 +277,8 @@ pub(crate) fn pop(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], start
     if let Some((_, track)) = head.filter(|(_, tr)| tr.artwork) {
         let key = art_key(track);
         if ui.thumb_resident(key) {
-            let r = FOCUS_SIZE / 2. + t * 260.;
-            let a = ((1. - t) * 230.) as u8;
+            let r = FOCUS_SIZE / 2. + page * 260.;
+            let a = ((1. - page) * 230.) as u8;
             round_picture(
                 c,
                 Tex::Thumb(key),
@@ -262,16 +289,27 @@ pub(crate) fn pop(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], start
             );
         }
     }
-    // The ring bursts: a fast expanding ring and droplets flying out.
-    let burst = (t * 3.).min(1.);
-    let r = FOCUS_SIZE / 2. * (1. + burst * 0.5);
-    let fade_out = ((1. - burst) * 220.) as u8;
+    // The ring bursts: a quick swell, then it breaks into droplets that fly out and fade.
+    let burst = (t / 0.55).min(1.);
+    let swell = (burst / 0.25).min(1.);
+    let r = FOCUS_SIZE / 2. * (1. + swell * 0.12 + burst * 0.35);
+    let fade_out = ((1. - burst) * 235.) as u8;
     if fade_out > 0 {
-        c.ring(x, y, r, 2., crate::theme::alpha(RING, fade_out));
-        for k in 0..9 {
-            let a = k as f32 / 9. * std::f32::consts::TAU + 0.3;
-            let dist = r + burst * 46.;
-            let size = 5. * (1. - burst) + 1.;
+        if burst < 0.3 {
+            // Whole for a moment, stretched thin.
+            c.ring(
+                x,
+                y,
+                r,
+                3. - swell * 2.,
+                crate::theme::alpha(RING, fade_out),
+            );
+        }
+        for k in 0..14 {
+            let a = k as f32 / 14. * std::f32::consts::TAU + 0.3;
+            let fly = ((burst - 0.2) / 0.8).max(0.);
+            let dist = r + fly * (50. + (k % 3) as f32 * 14.);
+            let size = 4.5 * (1. - fly) + 1.;
             c.disc(
                 x + a.cos() * dist,
                 y + a.sin() * dist,
@@ -280,7 +318,6 @@ pub(crate) fn pop(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], start
             );
         }
     }
-    let _ = WIDTH;
 }
 
 #[cfg(test)]
@@ -301,11 +338,69 @@ mod tests {
         let (after, _, _) = place(6, 2., 0.);
         assert!((next[0] - MIDDLE[0]).signum() != (after[0] - MIDDLE[0]).signum());
         assert!(prev[0] != x);
-        // Sizes keep to 70-120.
+        // Sizes keep to 54-112.
         for i in 0..50 {
             let (own, _) = character(i);
-            assert!((70. ..=100.).contains(&own));
+            assert!((54. ..=74.).contains(&own));
         }
+    }
+
+    #[test]
+    fn every_bubble_stays_under_the_status_bar_and_on_the_screen() {
+        // Every place a bubble shows at, at every moment of its drift.
+        let mut shown = 0;
+        for k in 0..40 {
+            let t = k as f32 * 0.37;
+            for index in 0..12 {
+                let d = index as f32 - 5. + (k % 4) as f32 * 0.25;
+                if d.abs() >= REACH {
+                    continue;
+                }
+                let ([x, y], size, _) = place(index, d, t);
+                let r = size / 2.;
+                assert!(
+                    y - r >= TOP - 0.01 && y + r <= BOTTOM + 0.01,
+                    "{index} {d}: {y} {r}"
+                );
+                assert!(x - r >= 0. && x + r <= WIDTH, "{index} {d}: {x} {r}");
+                if k == 0 {
+                    shown += 1;
+                }
+            }
+        }
+        assert!(shown >= 6, "a few at once: {shown}");
+        const { assert!(TOP >= 40.) };
+    }
+
+    #[test]
+    fn the_pop_bursts_before_the_page_takes_over() {
+        use crate::flow::{Transition, TransitionKind, POP_MS};
+        let t0 = Instant::now();
+        let flight = Transition {
+            kind: TransitionKind::Open,
+            start: t0,
+            ms: POP_MS,
+        };
+        assert!((350. ..=450.).contains(&POP_MS));
+        // A third of the way in, the page is still mostly hidden and the burst is under way.
+        let eased = flight
+            .progress(t0 + std::time::Duration::from_millis(140))
+            .unwrap();
+        let t = 1. - (1. - eased).cbrt();
+        assert!(
+            (t - 140. / POP_MS).abs() < 0.01,
+            "the pop runs on the plain time"
+        );
+        let ui = Ui::default();
+        let m = AppModel::default();
+        let mut c = Canvas::new();
+        c.rect(0., 0., 10., 10., 0xFFFFFFFF);
+        pop(&mut c, &ui, &m, &[], 0, eased);
+        assert!(
+            c.draw[0].color & 0xFF < 0x40,
+            "the page waits for the burst"
+        );
+        assert!(c.draw.len() > 5, "droplets fly");
     }
 
     #[test]

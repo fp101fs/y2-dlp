@@ -610,6 +610,9 @@ pub(crate) enum El {
         /// Laid back this far (radians) as if lying flat and seen from the front (`tilt`): squashed
         /// to an ellipse, its near edge a little wider than its far one; it still turns in place.
         tilt: f32,
+        /// Drawn onto this quadrilateral instead of its box (`corners`: top-left, top-right,
+        /// bottom-right, bottom-left), in perspective: a poster or screen in a pre-rendered room.
+        corners: Option<[[f32; 2]; 4]>,
     },
     List {
         b: Bx,

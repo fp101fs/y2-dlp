@@ -55,6 +55,13 @@ impl Ui {
                 self.transition.set(Some(flow::Transition {
                     kind,
                     start: Instant::now(),
+                    // Popping a bubble takes a little longer than a cover's flight: the burst
+                    // shows before the page takes over.
+                    ms: if bubbles && kind == flow::TransitionKind::Open {
+                        flow::POP_MS
+                    } else {
+                        flow::TRANSITION_MS
+                    },
                 }));
             }
         }

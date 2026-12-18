@@ -4822,9 +4822,15 @@ fn bubbles_draw_the_artists_with_one_focus() {
         "round pictures in strips"
     );
     assert!(ui.animating(), "the bubbles drift");
+    assert_eq!(
+        ui.animation_gap(),
+        Some(std::time::Duration::from_millis(34)),
+        "the loop wakes for every step of the drift"
+    );
     m.settings.artists_view = reborn_core::ArtistsView::List;
     ui.draw(&m, &tracks, false);
     assert!(!ui.animating(), "the list keeps still");
+    assert_eq!(ui.animation_gap(), None, "nothing to wake for");
 }
 
 #[test]

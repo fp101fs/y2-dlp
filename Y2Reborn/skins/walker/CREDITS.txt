@@ -1,2 +1,2 @@
 This work is based on "Walking robot" (https://sketchfab.com/3d-models/walking-robot-bcc389f59ac747eeb7bf377c21b24d78) by komov (https://sketchfab.com/komov) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/).
-Rendered into sprite sheets by Y2Reborn/tools/assets/make_walker_images.py.
+Rendered into a room and sprite sheets by Y2Reborn/tools/assets/make_walker_images.py.

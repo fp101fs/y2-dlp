@@ -19,9 +19,17 @@ built on (`1.0.0-beta.9.3.70`).
   Reborn rescans.
 - **Reborn** (in this image): Settings › Library › Browsing › Views shows
   Albums as Cover Flow, Crate, Wall, Tunnel or a list, and Artists as a
-  list or Bubbles; three new Now Playing skins, Mecha-DJ, Neo-Tokyo Jukebox
-  and Walker (a real animated 3D robot); the control socket's status gives
+  list or Bubbles; two new Now Playing skins, Neo-Tokyo Jukebox
+  and Walker (a real animated 3D robot on a treadmill in a
+  pre-rendered test bay, the cover on its monitor); the control socket's status gives
   the playing song and volume, and `play_path` plays a library file.
+- **Reborn, after the first test on the device**: skins' moving pictures
+  and Bubbles redraw exactly when their next frame is due (steady, no
+  jitter); Wall grows the focused cover in place with its name under the
+  grid; Tunnel's years are small labels under their covers; Bubbles stay
+  on screen, show more at once and pop visibly; Neo-Tokyo's arm moves in
+  36 eased frames and its light tubes sit on the jukebox face; skins can
+  put the cover on any quadrilateral (`corners`). Mecha-DJ is gone.
 
 ## 0.2.7
 

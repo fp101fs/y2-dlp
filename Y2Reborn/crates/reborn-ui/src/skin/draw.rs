@@ -975,15 +975,26 @@ fn sheet_frame(c: &mut Canvas, ui: &Ui, f: &Frames) -> u16 {
             Some(t) => {
                 let frame = (t * f.fps) as u64;
                 if frame < u64::from(last) {
-                    c.animated = true;
+                    c.frame_in(next_frame_in(t, f.fps));
                 }
                 frame.min(u64::from(last)) as u16
             }
             None => last,
         };
     }
-    c.animated = true;
-    ((clock() * f.fps) as u64 % u64::from(f.count)) as u16
+    let t = clock();
+    c.frame_in(next_frame_in(t, f.fps));
+    ((t * f.fps) as u64 % u64::from(f.count)) as u16
+}
+
+/// How long from `t` seconds until a sheet playing at `fps` shows its next frame (a few
+/// milliseconds at least, so the loop never spins on a boundary).
+fn next_frame_in(t: f32, fps: f32) -> std::time::Duration {
+    if fps <= 0. {
+        return std::time::Duration::from_millis(250);
+    }
+    let next = ((t * fps).floor() + 1.) / fps;
+    std::time::Duration::from_secs_f32((next - t).max(0.004))
 }
 
 /// Lay a cover's quads (from `start`) back by `tilt` radians about the middle of `b`, as a disc
@@ -1002,6 +1013,48 @@ fn tilt_art(c: &mut Canvas, start: usize, b: Bx, tilt: f32) {
         let scale = distance / (distance - dy * sin);
         [cx + dx * scale, cy + dy * cos * scale]
     });
+}
+
+/// Map a cover's quads (from `start`) from its box `b` onto the quadrilateral `q` (top-left,
+/// top-right, bottom-right, bottom-left) by the homography between them, so a cover drawn square
+/// sits on a wall or screen of a pre-rendered room in perspective (`corners`).
+fn corners_art(c: &mut Canvas, start: usize, b: Bx, q: [[f32; 2]; 4]) {
+    let Some(h) = square_to_quad(q) else {
+        return;
+    };
+    warp_quads(&mut c.draw[start..], |[x, y]| {
+        let (u, v) = ((x - b.x) / b.w, (y - b.y) / b.h);
+        let w = h[6] * u + h[7] * v + 1.;
+        [
+            (h[0] * u + h[1] * v + h[2]) / w,
+            (h[3] * u + h[4] * v + h[5]) / w,
+        ]
+    });
+}
+
+/// The projective map from the unit square onto `q` (Heckbert's square-to-quad), as the eight
+/// coefficients `a b c d e f g h` of `x = (a u + b v + c) / (g u + h v + 1)`,
+/// `y = (d u + e v + f) / (g u + h v + 1)`; `None` for a degenerate quadrilateral.
+fn square_to_quad(q: [[f32; 2]; 4]) -> Option<[f32; 8]> {
+    let [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q;
+    let (sx, sy) = (x0 - x1 + x2 - x3, y0 - y1 + y2 - y3);
+    let (dx1, dy1, dx2, dy2) = (x1 - x2, y1 - y2, x3 - x2, y3 - y2);
+    let det = dx1 * dy2 - dx2 * dy1;
+    if det.abs() < 1e-6 {
+        return None;
+    }
+    let g = (sx * dy2 - dx2 * sy) / det;
+    let h = (dx1 * sy - sx * dy1) / det;
+    Some([
+        x1 - x0 + g * x1,
+        x3 - x0 + h * x3,
+        x0,
+        y1 - y0 + g * y1,
+        y3 - y0 + h * y3,
+        y0,
+        g,
+        h,
+    ])
 }
 
 /// When the skin was loaded: sprite sheets step from here (#141).
@@ -1423,6 +1476,7 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
             spin,
             pan,
             tilt,
+            corners,
         } => {
             let b = at(*b, ox, oy);
             let tint = s.paint(Paint::Fixed(0xFFFF_FFFF));
@@ -1506,6 +1560,9 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
             tilt_art(c, start, b, *tilt);
             if *pan {
                 pan_art(c, start);
+            }
+            if let Some(q) = corners {
+                corners_art(c, start, b, q.map(|[x, y]| [x + ox, y + oy]));
             }
         }
         El::List {

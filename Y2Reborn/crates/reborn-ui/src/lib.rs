@@ -539,6 +539,8 @@ pub struct Ui {
     scrub: Option<scrub::Scrub>,
     /// The skin's last frame showed a sprite sheet, so the next one differs (Y2Reborn #141).
     pub(crate) skin_animated: std::cell::Cell<bool>,
+    /// How soon the last frame's moving pictures want the next one (`Canvas::frame_in`).
+    pub(crate) frame_due: std::cell::Cell<Option<std::time::Duration>>,
     /// The playing position last read and when: a skin's spinning cover turns smoothly between
     /// the position updates (`spin`, Y2Linux #170).
     pub(crate) spin_clock: std::cell::Cell<Option<(u64, Instant)>>,

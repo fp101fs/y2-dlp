@@ -31,6 +31,7 @@ pub fn draw(ui: &Ui, m: &AppModel, tracks: &[Track], has_art: bool) -> Vec<Quad>
         return skinned(ui, skin, m, tracks, has_art);
     }
     ui.skin_animated.set(false);
+    ui.frame_due.set(None);
     let mut c = Canvas::new();
     c.rect(0., 0., WIDTH, HEIGHT, color::BG);
     if matches!(
@@ -61,6 +62,7 @@ pub fn draw(ui: &Ui, m: &AppModel, tracks: &[Track], has_art: bool) -> Vec<Quad>
     crate::motion::apply(ui, m, &mut c);
     // Bubbles drift on their own: the calm redraw rate, as for a skin's moving pictures.
     ui.skin_animated.set(c.animated);
+    ui.frame_due.set(c.frame_due);
     c.finish()
 }
 
@@ -300,6 +302,7 @@ pub(crate) fn film_playing(m: &AppModel) -> bool {
 
 fn skinned(ui: &Ui, skin: &Skin, m: &AppModel, tracks: &[Track], has_art: bool) -> Vec<Quad> {
     ui.skin_animated.set(false);
+    ui.frame_due.set(None);
     skin::note_track(ui, m);
     let mut c = Canvas::new();
     c.rect(0., 0., WIDTH, HEIGHT, skin.bg());
@@ -365,6 +368,7 @@ fn skinned(ui: &Ui, skin: &Skin, m: &AppModel, tracks: &[Track], has_art: bool) 
     });
     crate::motion::apply(ui, m, &mut c);
     ui.skin_animated.set(c.animated);
+    ui.frame_due.set(c.frame_due);
     c.finish()
 }
 

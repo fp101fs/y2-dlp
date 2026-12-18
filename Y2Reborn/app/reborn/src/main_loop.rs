@@ -2273,6 +2273,7 @@ impl MainLoop {
                     PlaybackState::Playing | PlaybackState::Buffering
                 ),
                 self.render_time.elapsed(),
+                rt.ui.animation_gap(),
             )
         };
         let interval = if rt.sleep_fade_near() {

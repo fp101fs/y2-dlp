@@ -2,8 +2,8 @@
   "format": 1,
   "name": "WALKER // UNIT-07",
   "author": "Claude; robot model \"Walking robot\" by komov (Sketchfab, CC-BY-4.0)",
-  "version": "1.0",
-  "description": "A real animated 3D robot walks its full gait on a stage while the music plays and stands still when paused; its servo meters follow the music.",
+  "version": "2.0",
+  "description": "A real 3D robot walks a treadmill in a lit test bay while the music plays and stands still when paused; the cover shows on the bay's monitor.",
   "cover_shape": "square",
   "palette": {
     "bg": "#0B0E14",
@@ -18,359 +18,183 @@
     "panel": "#111722"
   },
   "images": {
+    "bg": "images/bg.png",
     "walk_1": "images/walk_1.png",
     "walk_2": "images/walk_2.png",
     "walk_3": "images/walk_3.png",
     "walk_4": "images/walk_4.png",
     "walk_5": "images/walk_5.png",
-    "pad": "images/pad.png",
+    "walk_6": "images/walk_6.png",
+    "walk_7": "images/walk_7.png",
+    "walk_8": "images/walk_8.png",
+    "walk_9": "images/walk_9.png",
+    "walk_10": "images/walk_10.png",
     "robot_still": "images/robot_still.png",
+    "belt_1": "images/belt_1.png",
+    "belt_still": "images/belt_still.png",
+    "rail": "images/rail.png",
     "no_cover": "images/no_cover.png"
   },
   "parts": {},
   "screens": {
     "now_playing": [
       {
-        "type": "gradient",
+        "type": "image",
         "x": 0,
         "y": 0,
         "w": 480,
         "h": 360,
-        "top": "#141A26",
-        "bottom": "bg"
-      },
-      {
-        "type": "rect",
-        "x": 0,
-        "y": 30,
-        "w": 480,
-        "h": 1,
-        "color": "accent/40"
+        "image": "bg"
       },
       {
         "type": "text",
-        "x": 14,
-        "y": 6,
-        "w": 160,
-        "h": 20,
-        "text": "WALKER // UNIT-07",
+        "x": 169,
+        "y": 60,
+        "w": 101,
+        "h": 24,
+        "text": "UNIT-07",
         "font": "S13",
         "color": "accent",
-        "tracking": 2
-      },
-      {
-        "type": "text",
-        "x": 180,
-        "y": 6,
-        "w": 120,
-        "h": 20,
-        "text": "{playback}",
-        "font": "R13",
-        "color": "muted",
         "align": "center",
-        "case": "upper"
-      },
-      {
-        "type": "icon",
-        "x": 336,
-        "y": 10,
-        "size": 14,
-        "icon": "shuffle",
-        "color": "accent",
-        "if": "shuffle"
-      },
-      {
-        "type": "icon",
-        "x": 356,
-        "y": 10,
-        "size": 14,
-        "icon": "repeat_mode",
-        "color": "accent",
-        "if": "repeat"
-      },
-      {
-        "type": "icon",
-        "x": 376,
-        "y": 10,
-        "size": 14,
-        "icon": "eq",
-        "color": "cyan",
-        "if": "eq"
-      },
-      {
-        "type": "indicators",
-        "x": 468,
-        "y": 8,
-        "size": 16,
-        "gap": 6,
-        "color": "muted"
-      },
-      {
-        "type": "rect",
-        "x": 12,
-        "y": 40,
-        "w": 196,
-        "h": 206,
-        "color": "panel",
-        "radius": 12
-      },
-      {
-        "type": "gradient",
-        "x": 12,
-        "y": 150,
-        "w": 196,
-        "h": 96,
-        "top": "panel",
-        "bottom": "#1A2233"
-      },
-      {
-        "type": "rect",
-        "x": 12,
-        "y": 40,
-        "w": 196,
-        "h": 206,
-        "color": "cyan/30",
-        "radius": 12,
-        "stroke": 1
+        "tracking": 2,
+        "if": "!playing"
       },
       {
         "type": "text",
-        "x": 24,
-        "y": 48,
-        "w": 172,
-        "h": 16,
-        "text": "GAIT",
-        "font": "R13",
-        "color": "dim",
-        "tracking": 1
-      },
-      {
-        "type": "text",
-        "x": 24,
-        "y": 48,
-        "w": 172,
-        "h": 16,
-        "text": "ACTIVE",
-        "font": "R13",
+        "x": 169,
+        "y": 60,
+        "w": 101,
+        "h": 24,
+        "text": "GAIT TEST",
+        "font": "S13",
         "color": "cyan",
-        "align": "right",
-        "tracking": 1,
+        "align": "center",
+        "tracking": 2,
         "if": "playing"
       },
       {
         "type": "text",
-        "x": 24,
-        "y": 48,
-        "w": 172,
-        "h": 16,
-        "text": "STANDBY",
+        "x": 300,
+        "y": 4,
+        "w": 100,
+        "h": 18,
+        "text": "{clock}",
         "font": "R13",
-        "color": "accent",
+        "color": "muted",
         "align": "right",
-        "tracking": 1,
-        "if": "paused"
+        "if": "has_clock"
+      },
+      {
+        "type": "indicators",
+        "x": 468,
+        "y": 6,
+        "size": 14,
+        "gap": 6,
+        "color": "muted"
+      },
+      {
+        "type": "art",
+        "x": 286,
+        "y": 37,
+        "size": 147,
+        "source": "current",
+        "corners": [
+          [
+            286.4,
+            51.8
+          ],
+          [
+            411.7,
+            37.2
+          ],
+          [
+            411.7,
+            183.9
+          ],
+          [
+            286.4,
+            174.9
+          ]
+        ]
       },
       {
         "type": "image",
-        "x": 22,
-        "y": 200,
-        "w": 176,
-        "h": 48,
-        "image": "pad"
+        "x": 35,
+        "y": 218,
+        "w": 229,
+        "h": 54,
+        "image": "belt_1",
+        "frames": 5,
+        "rows": 5,
+        "fps": 15,
+        "if": "playing"
       },
       {
         "type": "image",
-        "x": 65,
-        "y": 90,
-        "w": 90,
-        "h": 150,
+        "x": 35,
+        "y": 218,
+        "w": 229,
+        "h": 54,
+        "image": "belt_still",
+        "if": "!playing"
+      },
+      {
+        "type": "image",
+        "x": 99,
+        "y": 74,
+        "w": 123,
+        "h": 203,
         "image": "walk_1",
-        "frames": 21,
-        "rows": 3,
-        "fps": 9.582,
+        "frames": 2,
+        "rows": 1,
+        "fps": 15,
         "then": [
           "walk_2",
           "walk_3",
           "walk_4",
-          "walk_5"
+          "walk_5",
+          "walk_6",
+          "walk_7",
+          "walk_8",
+          "walk_9",
+          "walk_10"
         ],
         "if": "playing"
       },
       {
         "type": "image",
-        "x": 65,
-        "y": 90,
-        "w": 90,
-        "h": 150,
+        "x": 99,
+        "y": 74,
+        "w": 123,
+        "h": 203,
         "image": "robot_still",
-        "if": "paused"
+        "if": "!playing"
       },
       {
-        "type": "rect",
-        "x": 218,
-        "y": 40,
-        "w": 158,
-        "h": 158,
-        "color": "panel",
-        "radius": 6
-      },
-      {
-        "type": "art",
-        "x": 222,
-        "y": 44,
-        "size": 150,
-        "source": "current"
-      },
-      {
-        "type": "rect",
-        "x": 218,
-        "y": 40,
-        "w": 158,
-        "h": 158,
-        "color": "accent/60",
-        "radius": 6,
-        "stroke": 1
-      },
-      {
-        "type": "text",
-        "x": 218,
-        "y": 204,
-        "w": 158,
-        "h": 18,
-        "text": "{album}",
-        "font": "R13",
-        "color": "muted",
-        "scroll": true
-      },
-      {
-        "type": "text",
-        "x": 218,
-        "y": 222,
-        "w": 158,
-        "h": 18,
-        "text": "{quality}",
-        "font": "R13",
-        "color": "dim"
-      },
-      {
-        "type": "text",
-        "x": 386,
-        "y": 42,
-        "w": 80,
-        "h": 16,
-        "text": "SERVOS",
-        "font": "R13",
-        "color": "dim",
-        "align": "center",
-        "tracking": 1
+        "type": "image",
+        "x": 57,
+        "y": 217,
+        "w": 228,
+        "h": 68,
+        "image": "rail"
       },
       {
         "type": "bar",
-        "x": 392,
-        "y": 64,
-        "w": 14,
-        "h": 132,
-        "value": "level_bass",
-        "vertical": true,
+        "x": 0,
+        "y": 288,
+        "w": 480,
+        "h": 3,
+        "value": "progress",
         "track": "track",
         "fill": "accent",
-        "radius": 3,
-        "if": "playing"
-      },
-      {
-        "type": "rect",
-        "x": 392,
-        "y": 64,
-        "w": 14,
-        "h": 132,
-        "color": "track",
-        "radius": 3,
-        "if": "paused"
+        "knob": "cyan",
+        "knob_radius": 3
       },
       {
         "type": "text",
-        "x": 386,
-        "y": 200,
-        "w": 26,
-        "h": 14,
-        "text": "H",
-        "font": "R13",
-        "color": "dim",
-        "align": "center"
-      },
-      {
-        "type": "bar",
-        "x": 416,
-        "y": 64,
-        "w": 14,
-        "h": 132,
-        "value": "level_mid",
-        "vertical": true,
-        "track": "track",
-        "fill": "cyan",
-        "radius": 3,
-        "if": "playing"
-      },
-      {
-        "type": "rect",
-        "x": 416,
-        "y": 64,
-        "w": 14,
-        "h": 132,
-        "color": "track",
-        "radius": 3,
-        "if": "paused"
-      },
-      {
-        "type": "text",
-        "x": 410,
-        "y": 200,
-        "w": 26,
-        "h": 14,
-        "text": "K",
-        "font": "R13",
-        "color": "dim",
-        "align": "center"
-      },
-      {
-        "type": "bar",
-        "x": 440,
-        "y": 64,
-        "w": 14,
-        "h": 132,
-        "value": "level_high",
-        "vertical": true,
-        "track": "track",
-        "fill": "text",
-        "radius": 3,
-        "if": "playing"
-      },
-      {
-        "type": "rect",
-        "x": 440,
-        "y": 64,
-        "w": 14,
-        "h": 132,
-        "color": "track",
-        "radius": 3,
-        "if": "paused"
-      },
-      {
-        "type": "text",
-        "x": 434,
-        "y": 200,
-        "w": 26,
-        "h": 14,
-        "text": "F",
-        "font": "R13",
-        "color": "dim",
-        "align": "center"
-      },
-      {
-        "type": "text",
-        "x": 16,
-        "y": 254,
-        "w": 340,
+        "x": 18,
+        "y": 298,
+        "w": 330,
         "h": 30,
         "text": "{title}",
         "font": "S25",
@@ -379,9 +203,9 @@
       },
       {
         "type": "text",
-        "x": 16,
-        "y": 286,
-        "w": 340,
+        "x": 18,
+        "y": 328,
+        "w": 300,
         "h": 20,
         "text": "{artist}",
         "font": "R15",
@@ -389,93 +213,142 @@
       },
       {
         "type": "icon",
-        "x": 372,
-        "y": 262,
-        "size": 26,
-        "icon": "prev_large",
-        "color": "muted"
-      },
-      {
-        "type": "icon",
-        "x": 406,
-        "y": 254,
-        "size": 42,
-        "icon": "play_pause_large",
-        "color": "accent"
-      },
-      {
-        "type": "icon",
-        "x": 452,
-        "y": 262,
-        "size": 26,
-        "icon": "next_large",
-        "color": "muted"
-      },
-      {
-        "type": "icon",
-        "x": 360,
-        "y": 290,
-        "size": 16,
+        "x": 324,
+        "y": 332,
+        "size": 14,
         "icon": "heart",
         "color": "accent",
         "if": "favorite"
       },
       {
-        "type": "bar",
-        "x": 16,
-        "y": 314,
-        "w": 448,
-        "h": 8,
-        "value": "progress",
-        "track": "track",
-        "fill": "accent",
-        "radius": 4,
-        "knob": "cyan",
-        "knob_radius": 6
-      },
-      {
         "type": "text",
-        "x": 16,
-        "y": 330,
-        "w": 100,
+        "x": 350,
+        "y": 302,
+        "w": 76,
         "h": 18,
         "text": "{elapsed}",
         "font": "R13",
-        "color": "muted"
-      },
-      {
-        "type": "text",
-        "x": 140,
-        "y": 330,
-        "w": 200,
-        "h": 18,
-        "text": "{bitrate}",
-        "font": "R13",
-        "color": "dim",
-        "align": "center"
-      },
-      {
-        "type": "text",
-        "x": 364,
-        "y": 330,
-        "w": 100,
-        "h": 18,
-        "text": "{remaining}",
-        "font": "R13",
-        "color": "muted",
+        "color": "text",
         "align": "right"
       },
       {
         "type": "text",
-        "x": 274,
-        "y": 6,
-        "w": 56,
-        "h": 20,
-        "text": "{clock}",
+        "x": 350,
+        "y": 320,
+        "w": 76,
+        "h": 18,
+        "text": "{remaining}",
         "font": "R13",
-        "color": "muted",
+        "color": "dim",
+        "align": "right"
+      },
+      {
+        "type": "icon",
+        "x": 352,
+        "y": 340,
+        "size": 12,
+        "icon": "shuffle",
+        "color": "accent",
+        "if": "shuffle"
+      },
+      {
+        "type": "icon",
+        "x": 370,
+        "y": 340,
+        "size": 12,
+        "icon": "repeat_mode",
+        "color": "accent",
+        "if": "repeat"
+      },
+      {
+        "type": "icon",
+        "x": 388,
+        "y": 340,
+        "size": 12,
+        "icon": "eq",
+        "color": "cyan",
+        "if": "eq"
+      },
+      {
+        "type": "text",
+        "x": 300,
+        "y": 338,
+        "w": 126,
+        "h": 16,
+        "text": "{bitrate}",
+        "font": "R13",
+        "color": "dim",
         "align": "right",
-        "if": "has_clock"
+        "if": "!shuffle&!repeat&!eq"
+      },
+      {
+        "type": "bar",
+        "x": 436,
+        "y": 303,
+        "w": 7,
+        "h": 46,
+        "value": "level_bass",
+        "vertical": true,
+        "track": "track",
+        "fill": "accent",
+        "radius": 2,
+        "if": "playing"
+      },
+      {
+        "type": "rect",
+        "x": 436,
+        "y": 303,
+        "w": 7,
+        "h": 46,
+        "color": "track",
+        "radius": 2,
+        "if": "!playing"
+      },
+      {
+        "type": "bar",
+        "x": 447,
+        "y": 303,
+        "w": 7,
+        "h": 46,
+        "value": "level_mid",
+        "vertical": true,
+        "track": "track",
+        "fill": "cyan",
+        "radius": 2,
+        "if": "playing"
+      },
+      {
+        "type": "rect",
+        "x": 447,
+        "y": 303,
+        "w": 7,
+        "h": 46,
+        "color": "track",
+        "radius": 2,
+        "if": "!playing"
+      },
+      {
+        "type": "bar",
+        "x": 458,
+        "y": 303,
+        "w": 7,
+        "h": 46,
+        "value": "level_high",
+        "vertical": true,
+        "track": "track",
+        "fill": "text",
+        "radius": 2,
+        "if": "playing"
+      },
+      {
+        "type": "rect",
+        "x": 458,
+        "y": 303,
+        "w": 7,
+        "h": 46,
+        "color": "track",
+        "radius": 2,
+        "if": "!playing"
       }
     ],
     "scrub": [
@@ -552,6 +425,52 @@
         "knob_radius": 6
       }
     ],
+    "keyboard": [
+      {
+        "type": "native",
+        "part": "screen"
+      },
+      {
+        "type": "rect",
+        "x": 0,
+        "y": 0,
+        "w": 480,
+        "h": 32,
+        "color": "bg"
+      },
+      {
+        "type": "rect",
+        "x": 0,
+        "y": 31,
+        "w": 480,
+        "h": 1,
+        "color": "accent/40"
+      },
+      {
+        "type": "text",
+        "x": 14,
+        "y": 0,
+        "w": 340,
+        "h": 32,
+        "text": "{sheet_title}",
+        "font": "S13",
+        "color": "accent",
+        "case": "upper",
+        "tracking": 2
+      },
+      {
+        "type": "text",
+        "x": 366,
+        "y": 0,
+        "w": 100,
+        "h": 32,
+        "text": "{clock}",
+        "font": "R13",
+        "color": "muted",
+        "align": "right",
+        "if": "has_clock"
+      }
+    ],
     "volume": [
       {
         "type": "rect",
@@ -622,52 +541,6 @@
         "radius": 4,
         "knob": "accent",
         "knob_radius": 6
-      }
-    ],
-    "keyboard": [
-      {
-        "type": "native",
-        "part": "screen"
-      },
-      {
-        "type": "rect",
-        "x": 0,
-        "y": 0,
-        "w": 480,
-        "h": 32,
-        "color": "bg"
-      },
-      {
-        "type": "rect",
-        "x": 0,
-        "y": 31,
-        "w": 480,
-        "h": 1,
-        "color": "accent/40"
-      },
-      {
-        "type": "text",
-        "x": 14,
-        "y": 0,
-        "w": 340,
-        "h": 32,
-        "text": "{sheet_title}",
-        "font": "S13",
-        "color": "accent",
-        "case": "upper",
-        "tracking": 2
-      },
-      {
-        "type": "text",
-        "x": 366,
-        "y": 0,
-        "w": 100,
-        "h": 32,
-        "text": "{clock}",
-        "font": "R13",
-        "color": "muted",
-        "align": "right",
-        "if": "has_clock"
       }
     ]
   }

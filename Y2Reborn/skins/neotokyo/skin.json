@@ -5,7 +5,7 @@
   "version": "1.0",
   "description": "A robotic jukebox room in neon Neo-Tokyo: the arm sets each new record on the turntable.",
   "cover_shape": "rounded",
-  "change_ms": 1375,
+  "change_ms": 2333,
   "palette": {
     "bg": "#09090D",
     "text": "#EAF6FF",
@@ -25,10 +25,13 @@
     "vinyl_top": "images/vinyl_top.png",
     "tonearm": "images/tonearm.png",
     "robot_arm": "images/robot_arm.png",
+    "robot_arm_2": "images/robot_arm_2.png",
+    "robot_arm_3": "images/robot_arm_3.png",
     "gears": "images/gears.png",
     "gears_idle": "images/gears_idle.png",
     "sign_flicker": "images/sign_flicker.png",
     "tube_track": "images/tube_track.png",
+    "tube_track_r": "images/tube_track_r.png",
     "tube_mag": "images/tube_mag.png",
     "tube_cyan": "images/tube_cyan.png",
     "led_green": "images/led_green.png",
@@ -84,18 +87,18 @@
       },
       {
         "type": "image",
-        "x": 290,
-        "y": 38,
-        "w": 10,
-        "h": 106,
+        "x": 280,
+        "y": 36,
+        "w": 29,
+        "h": 109,
         "image": "tube_track"
       },
       {
         "type": "bar",
-        "x": 290,
-        "y": 38,
-        "w": 10,
-        "h": 106,
+        "x": 280,
+        "y": 36,
+        "w": 29,
+        "h": 109,
         "value": "level_bass",
         "vertical": true,
         "track_image": "tube_track",
@@ -105,21 +108,21 @@
       },
       {
         "type": "image",
-        "x": 405,
-        "y": 38,
-        "w": 10,
-        "h": 106,
-        "image": "tube_track"
+        "x": 391,
+        "y": 36,
+        "w": 39,
+        "h": 109,
+        "image": "tube_track_r"
       },
       {
         "type": "bar",
-        "x": 405,
-        "y": 38,
-        "w": 10,
-        "h": 106,
+        "x": 391,
+        "y": 36,
+        "w": 39,
+        "h": 109,
         "value": "level_high",
         "vertical": true,
-        "track_image": "tube_track",
+        "track_image": "tube_track_r",
         "fill_image": "tube_cyan",
         "fill_mode": "reveal",
         "if": "playing"
@@ -229,8 +232,12 @@
         "image": "robot_arm",
         "frames": 12,
         "rows": 3,
-        "fps": 8,
-        "once": "track_change"
+        "fps": 15,
+        "once": "track_change",
+        "then": [
+          "robot_arm_2",
+          "robot_arm_3"
+        ]
       },
       {
         "type": "rect",

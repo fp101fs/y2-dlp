@@ -672,6 +672,23 @@ fn main_loop_interval(
     gliding: bool,
     playing: bool,
     since_frame: Duration,
+    animation_gap: Option<Duration>,
+) -> Duration {
+    let calm = calm_interval(screen_off, dirty, gliding, playing, since_frame);
+    match animation_gap {
+        // Something moves on its own (a skin's sprite sheet, the bubbles): wake exactly when its
+        // next picture is due, so it plays at a steady rate rather than on the 50/250-ms ticks.
+        Some(gap) if !screen_off => calm.min(gap.saturating_sub(since_frame)),
+        _ => calm,
+    }
+}
+
+fn calm_interval(
+    screen_off: bool,
+    dirty: bool,
+    gliding: bool,
+    playing: bool,
+    since_frame: Duration,
 ) -> Duration {
     if (dirty || gliding) && !screen_off {
         let wait = frame_gap(gliding).saturating_sub(since_frame);

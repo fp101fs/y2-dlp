@@ -105,6 +105,17 @@ impl Ui {
             || glyph_cache::pending()
     }
 
+    /// How long until the moving pictures on screen want their next frame (a skin's sprite sheet,
+    /// the bubbles' drift), measured from when the last frame was drawn: the main loop wakes at
+    /// exactly that so they play at a steady rate. `None` when nothing moves on its own.
+    pub fn animation_gap(&self) -> Option<std::time::Duration> {
+        if self.skin_animated.get() {
+            self.frame_due.get()
+        } else {
+            None
+        }
+    }
+
     /// Motion that wants the panel's full frame rate: Cover Flow's glide and
     /// the cover's flight, and (Beta 7.2) every eased value on its way and a
     /// screen sliding in. Spinners and the playing wave stay at the calm rate

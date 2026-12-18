@@ -138,6 +138,7 @@ struct Spec {
     once: Option<String>,
     then: Option<Vec<String>>,
     tilt: Option<f32>,
+    corners: Option<[[f32; 2]; 4]>,
     /// Fields this Reborn does not know (warned about, then left out).
     #[serde(flatten)]
     unknown: BTreeMap<String, serde::de::IgnoredAny>,
@@ -208,7 +209,8 @@ impl Spec {
             pan,
             fill_mode,
             once,
-            tilt
+            tilt,
+            corners
         )
     }
 }
@@ -254,7 +256,9 @@ pub(super) fn fields(kind: &str) -> Option<&'static [&'static str]> {
             "slice",
             "fill_mode",
         ],
-        "art" => &["x", "y", "size", "source", "radius", "spin", "pan", "tilt"],
+        "art" => &[
+            "x", "y", "size", "source", "radius", "spin", "pan", "tilt", "corners",
+        ],
         "list" => &[
             "x",
             "y",
@@ -854,6 +858,21 @@ impl Compiler<'_> {
                         }
                     },
                     pan: e.pan.unwrap_or(false),
+                    corners: match e.corners {
+                        None => None,
+                        Some(q)
+                            if q.iter()
+                                .flatten()
+                                .all(|v| v.is_finite() && v.abs() <= 2000.) =>
+                        {
+                            Some(q)
+                        }
+                        Some(_) => {
+                            return Err(format!(
+                                "{at}: \"corners\" are four [x, y] points on the screen"
+                            ))
+                        }
+                    },
                     tilt: match e.tilt {
                         None => 0.,
                         Some(t) if t.is_finite() && (0. ..=80.).contains(&t) => t.to_radians(),
