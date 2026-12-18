@@ -8372,7 +8372,7 @@ fn now_playing_names_each_place_music_is_played_from() {
 fn every_menu_lists_its_shared_actions_in_one_order() {
     // 8.36: play it, queue it, what this place changes, keep it, go to it,
     // then many songs at once; the same everywhere.
-    const ORDER: [&str; 15] = [
+    const ORDER: [&str; 16] = [
         "Play",
         "Shuffle",
         "Shuffle Albums",
@@ -8386,6 +8386,7 @@ fn every_menu_lists_its_shared_actions_in_one_order() {
         "Go to Album",
         "Go to Artist",
         "Select Songs…",
+        "Fix Tags with AI",
         "Edit Metadata",
         "Delete Track",
     ];
@@ -8410,6 +8411,7 @@ fn every_menu_lists_its_shared_actions_in_one_order() {
             "Go to Album",
             "Go to Artist",
             "Select Songs…",
+            "Fix Tags with AI",
             "Edit Metadata",
             "Delete Track"
         ]
@@ -10605,4 +10607,39 @@ fn only_songs_on_the_card_have_edit_metadata_and_delete_track() {
         .context_rows(&m, &m.library.tracks)
         .iter()
         .any(|r| r.key.starts_with("phone_")));
+}
+
+#[test]
+fn fix_tags_with_ai_asks_y2_dlp_for_that_one_song_and_says_so() {
+    use reborn_core::y2_dlp::Y2DlpRequest;
+    let mut ui = Ui::default();
+    let mut m = app(Screen::Tracks);
+    let path = m.library.tracks[2].path.to_string_lossy().into_owned();
+    let effect = song_menu(&mut ui, &mut m, "track:2", "ai_retag_song");
+    assert_eq!(effect, Effect::Y2Dlp(Y2DlpRequest::AiRetag(vec![path])));
+    assert_eq!(ui.notice, "Asking the AI...");
+    assert_eq!(m.navigation.modal, None, "the menu closes");
+}
+
+#[test]
+fn fix_tags_with_ai_sits_before_edit_metadata_and_only_on_songs() {
+    let ui = Ui::default();
+    let mut m = app(Screen::Tracks);
+    m.navigation.context_key = Some("track:1".into());
+    let keys: Vec<_> = ui
+        .context_rows(&m, &m.library.tracks)
+        .into_iter()
+        .map(|r| r.key)
+        .collect();
+    let n = keys.len();
+    assert_eq!(
+        &keys[n - 3..],
+        ["ai_retag_song", "phone_edit", "phone_delete"]
+    );
+    // A film is no song.
+    m.library.tracks[1].codec = "h264/aac".into();
+    assert!(!ui
+        .context_rows(&m, &m.library.tracks)
+        .iter()
+        .any(|r| r.key == "ai_retag_song"));
 }

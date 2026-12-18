@@ -1,6 +1,9 @@
 //! The modal and context menus and the Now Playing entry points.
 use crate::*;
 
+/// A song's hold-menu row that asks y2-dlp to fix its tags with the AI.
+pub(crate) const AI_RETAG_SONG: &str = "ai_retag_song";
+
 impl Ui {
     pub(crate) fn modal_action(&mut self, m: &mut AppModel, tracks: &[Track]) -> Effect {
         let rows = self.modal_rows(m, tracks);
@@ -311,6 +314,21 @@ impl Ui {
             .flatten()
         {
             return self.open_phone(m, track, menu_key == "phone_delete");
+        }
+        if menu_key == AI_RETAG_SONG {
+            Self::close_modal(m);
+            let Some(track) = track_index
+                .and_then(|i| tracks.get(i))
+                .filter(|t| t.is_music() && !t.is_radio())
+            else {
+                return Effect::None;
+            };
+            // Said at once; the daemon's reply (busy, no songs) replaces it.
+            self.flash(reborn_core::y2_dlp::ai_start_notice(1));
+            return Effect::Y2Dlp(reborn_core::Y2DlpRequest::AiRetag(vec![track
+                .path
+                .to_string_lossy()
+                .into_owned()]));
         }
         match menu_key {
             "add_playlist" => {

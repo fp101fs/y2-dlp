@@ -377,6 +377,12 @@ impl Ui {
                 .get(index)
                 .is_some_and(|t| t.is_music() && !t.is_radio())
             {
+                // The y2-dlp daemon asks the AI and writes the tags; progress and
+                // the end come back through its status.
+                rows.push(Item::new(
+                    "Fix Tags with AI",
+                    crate::context_menus::AI_RETAG_SONG,
+                ));
                 rows.push(Item::new("Edit Metadata", "phone_edit"));
                 rows.push(Item::new("Delete Track", "phone_delete"));
             }
