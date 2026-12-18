@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from y2_dlp import companion, reborn_ctl
 from y2_dlp.config import Config
-from y2_dlp.library import Library, read_song
+from y2_dlp.library import audio_paths, Library, read_song
 from y2_dlp.queue import DownloadManager
 from y2_dlp.web_ui import Api, WebServer
 
@@ -245,6 +245,20 @@ class LibraryTests(unittest.TestCase):
 
         song = read_song(os.path.join(self.root, "Music/The Others/single.m4a"), broken)
         self.assertEqual((song.title, song.artist), ("single", "The Others"))
+        # "Artist - Title" names an untagged file; a plain "Music" folder is no artist.
+        song = read_song(os.path.join(self.root, "Music/nin - downward.mp3"), broken)
+        self.assertEqual((song.artist, song.title), ("nin", "downward"))
+        song = read_song(os.path.join(self.root, "Music/downward.mp3"), broken)
+        self.assertEqual((song.artist, song.title), ("Unknown Artist", "downward"))
+
+    def test_downloads_are_music_though_y2_dlps_own_folder_is_not(self) -> None:
+        # y2-dlp downloads into Music/y2-dlp; only the card's top-level y2-dlp is its state.
+        download = os.path.join(self.root, "Music/y2-dlp/Song [abc].m4a")
+        os.makedirs(os.path.dirname(download))
+        Path(download).write_bytes(b"audio")
+        found = audio_paths([self.root])
+        self.assertIn(download, found)
+        self.assertNotIn(os.path.join(self.root, "y2-dlp/archive.m4a"), found)
 
 
 @unittest.skipUnless(HAVE_MUTAGEN, "mutagen not installed")

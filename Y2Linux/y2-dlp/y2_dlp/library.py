@@ -22,7 +22,11 @@ from .sdcard import READ_ONLY_MESSAGE, WriteWindow, sd_root
 AUDIO_EXTS = (".m4a", ".mp3", ".opus", ".ogg", ".oga", ".flac", ".wav", ".aac", ".m4b", ".wma", ".aiff", ".aif")
 COVER_NAMES = ("cover.jpg", "cover.png", "folder.jpg", "folder.png", "front.jpg", "album.jpg")
 # Folders on the card that hold no music.
-SKIP_DIRS = {"y2-dlp", "Themes", "Skins", "lost+found", "System Volume Information", "LOST.DIR"}
+SKIP_DIRS = {"Themes", "Skins", "lost+found", "System Volume Information", "LOST.DIR"}
+# Skipped only at a root: /media/sd/y2-dlp holds y2-dlp's own state, while downloads land
+# in /media/sd/Music/y2-dlp and are music like any other.
+ROOT_SKIP_DIRS = {"y2-dlp"}
+GENERIC_FOLDERS = {"music", "songs", "downloads", "y2-dlp", "sd", "internal", "audio"}
 WALK_TTL = 20.0
 MAX_ART = 4 * 1024 * 1024
 
@@ -96,7 +100,8 @@ def read_song(path: str, opener: Callable[[str], Any] = _open) -> Song:
     """A song's tags; a file mutagen cannot read is named by its file."""
     stem = os.path.splitext(os.path.basename(path))[0]
     folder = os.path.basename(os.path.dirname(path))
-    song = Song(path=path, title=stem, artist=folder or "Unknown Artist", album="",
+    artist, title = guess_artist_title(stem, folder)
+    song = Song(path=path, title=title, artist=artist, album="",
                 format=os.path.splitext(path)[1].lstrip(".").lower())
     try:
         song.size = os.path.getsize(path)
@@ -146,6 +151,17 @@ def read_song(path: str, opener: Callable[[str], Any] = _open) -> Song:
     return song
 
 
+def guess_artist_title(stem: str, folder: str) -> tuple[str, str]:
+    """Names for an untagged file: "Artist - Title" from the file name, else the folder."""
+    if " - " in stem:
+        artist, title = (part.strip() for part in stem.split(" - ", 1))
+        if artist and title:
+            return artist, title
+    if folder and folder.lower() not in GENERIC_FOLDERS:
+        return folder, stem
+    return "Unknown Artist", stem
+
+
 def _skip(name: str) -> bool:
     return name.startswith(".") or name in SKIP_DIRS
 
@@ -154,7 +170,9 @@ def audio_paths(roots: Iterable[str]) -> list[str]:
     out = []
     for root in roots:
         for here, dirs, files in os.walk(root):
-            dirs[:] = sorted(d for d in dirs if not _skip(d))
+            dirs[:] = sorted(
+                d for d in dirs if not _skip(d) and not (here == root and d in ROOT_SKIP_DIRS)
+            )
             for name in files:
                 if not name.startswith(".") and name.lower().endswith(AUDIO_EXTS):
                     out.append(os.path.join(here, name))
