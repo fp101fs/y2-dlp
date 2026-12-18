@@ -88,6 +88,9 @@ def handle_command(manager: DownloadManager, req: dict[str, Any]) -> dict[str, A
 
 
 BUSY = "Fixing tags with AI is already running"
+# One request line at most. An `ai_retag` of a big artist or folder lists
+# every song's path (~150 bytes each): 4 MiB holds a whole library.
+MAX_REQUEST = 4 * 1024 * 1024
 
 
 def start_ai_retag(manager: DownloadManager, paths: list[Any] | str) -> dict[str, Any]:
@@ -174,8 +177,8 @@ class IpcServer:
         with conn:
             conn.settimeout(30.0)
             data = bytearray()
-            while len(data) < 65536:
-                chunk = conn.recv(4096)
+            while len(data) < MAX_REQUEST:
+                chunk = conn.recv(65536)
                 if not chunk:
                     break
                 data.extend(chunk)

@@ -8129,7 +8129,8 @@ fn albums_artists_genres_and_search_results_queue_as_a_whole() {
             "Shuffle",
             "Play Next",
             "Add to Queue",
-            "Add to Playlist…"
+            "Add to Playlist…",
+            "Fix Tags with AI"
         ]
     );
     m.navigation.modal = None;
@@ -10619,6 +10620,104 @@ fn fix_tags_with_ai_asks_y2_dlp_for_that_one_song_and_says_so() {
     assert_eq!(effect, Effect::Y2Dlp(Y2DlpRequest::AiRetag(vec![path])));
     assert_eq!(ui.notice, "Asking the AI...");
     assert_eq!(m.navigation.modal, None, "the menu closes");
+}
+
+#[test]
+fn fix_tags_with_ai_on_an_album_or_artist_sends_its_songs_in_order() {
+    use reborn_core::y2_dlp::Y2DlpRequest;
+    let mut ui = radios();
+    let mut m = app(Screen::Albums);
+    m.settings.album_view = reborn_core::AlbumView::Grid;
+    let tracks = m.library.tracks.clone();
+    let rows = ui.rows(&m, &tracks);
+    m.navigation.focus = 1;
+    let album = rows[1].label.clone();
+    // A film on the album is left out.
+    let film = tracks.iter().position(|t| t.album == album).unwrap();
+    m.library.tracks[film].codec = "h264/aac".into();
+    let paths: Vec<String> = m
+        .library
+        .tracks
+        .iter()
+        .filter(|t| t.album == album && t.is_music())
+        .map(|t| t.path.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(paths.len(), 2);
+    let effect = menu_select(&mut ui, &mut m, "ai_retag_group");
+    assert_eq!(effect, Effect::Y2Dlp(Y2DlpRequest::AiRetag(paths)));
+    assert_eq!(ui.notice, "Fixing tags of 2 songs with AI...");
+    assert_eq!(m.navigation.modal, None, "the menu closes");
+    // An artist: all nine songs, album by album.
+    let mut m = app(Screen::Artists);
+    let key = ui.row_at(&m, &m.library.tracks, 0).unwrap().key;
+    assert!(key.starts_with("artist:"), "{key}");
+    m.navigation.focus = 0;
+    let Effect::Y2Dlp(Y2DlpRequest::AiRetag(paths)) =
+        menu_select(&mut ui, &mut m, "ai_retag_group")
+    else {
+        panic!("no request");
+    };
+    let all: Vec<String> = library()
+        .iter()
+        .map(|t| t.path.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(paths, all);
+    assert_eq!(ui.notice, "Fixing tags of 9 songs with AI...");
+}
+
+#[test]
+fn fix_tags_with_ai_on_a_folder_sends_every_song_under_it() {
+    use reborn_core::y2_dlp::Y2DlpRequest;
+    let (mut ui, mut m) = folder_app("folder:/data/music/Hardcore");
+    let tracks = m.library.tracks.clone();
+    let rows = ui.rows(&m, &tracks);
+    let row = rows
+        .iter()
+        .position(|r| r.key == "folder:/data/music/Hardcore/Clubland 28")
+        .unwrap();
+    m.navigation.focus = row;
+    let Effect::Y2Dlp(Y2DlpRequest::AiRetag(paths)) =
+        menu_select(&mut ui, &mut m, "ai_retag_group")
+    else {
+        panic!("no request");
+    };
+    let mut under: Vec<String> = tracks
+        .iter()
+        .map(|t| t.path.to_string_lossy().into_owned())
+        .filter(|p| p.starts_with("/data/music/Hardcore/Clubland 28/"))
+        .collect();
+    assert!(!under.is_empty());
+    let mut sent = paths.clone();
+    sent.sort();
+    under.sort();
+    assert_eq!(sent, under, "songs, not the folder");
+    // A folder of films only: nothing sent, said so.
+    for t in m.library.tracks.iter_mut() {
+        t.codec = "h264/aac".into();
+    }
+    m.navigation.modal = None;
+    assert_eq!(menu_select(&mut ui, &mut m, "ai_retag_group"), Effect::None);
+    assert_eq!(ui.notice, "No songs to fix");
+}
+
+#[test]
+fn fix_tags_with_ai_is_on_albums_artists_and_folders_not_genres() {
+    let has = |key: &str| {
+        Ui::group_menu(key)
+            .iter()
+            .any(|r| r.key == "ai_retag_group")
+    };
+    assert!(has("album:A\u{1f}B"));
+    assert!(has("artist:A"));
+    assert!(has("albumartist:A"));
+    assert!(has("folder:/data/music/x"));
+    assert!(!has("genre:Rock"));
+    assert!(!has(crate::catalog::SEARCH_PLAY_ALL));
+    // Last, after the play rows.
+    assert_eq!(
+        Ui::group_menu("artist:A").last().unwrap().key,
+        "ai_retag_group"
+    );
 }
 
 #[test]

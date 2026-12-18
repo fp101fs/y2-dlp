@@ -615,7 +615,35 @@ impl Ui {
 
     pub(crate) fn group_menu(key: &str) -> Vec<Item> {
         // Many albums: each whole, in random order (one album has nothing to mix).
-        play_options::menu(play_options::Family::Group, !key.starts_with("album:"))
+        let mut rows = play_options::menu(play_options::Family::Group, !key.starts_with("album:"));
+        // An album, artist or folder can have all its songs' tags fixed by the
+        // y2-dlp daemon's AI (not a genre or a search: too loose a group).
+        if ["album:", "artist:", "albumartist:", "folder:"]
+            .iter()
+            .any(|p| key.starts_with(p))
+        {
+            rows.push(Item::new(
+                "Fix Tags with AI",
+                crate::context_menus::AI_RETAG_GROUP,
+            ));
+        }
+        rows
+    }
+
+    /// The files of a group's songs the AI may fix: music, not radio, films
+    /// or audiobooks, in the group's own order.
+    pub(crate) fn group_song_paths(
+        &self,
+        m: &AppModel,
+        tracks: &[Track],
+        key: &str,
+    ) -> Vec<String> {
+        self.group_members(m, tracks, key)
+            .into_iter()
+            .filter_map(|i| tracks.get(i))
+            .filter(|t| t.is_music() && !t.is_radio())
+            .map(|t| t.path.to_string_lossy().into_owned())
+            .collect()
     }
 
     /// A group's songs in its own order (an album by disc and track).

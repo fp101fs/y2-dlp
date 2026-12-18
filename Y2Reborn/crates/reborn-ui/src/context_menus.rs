@@ -3,6 +3,8 @@ use crate::*;
 
 /// A song's hold-menu row that asks y2-dlp to fix its tags with the AI.
 pub(crate) const AI_RETAG_SONG: &str = "ai_retag_song";
+/// An album's, artist's or folder's hold-menu row: fix all its songs' tags.
+pub(crate) const AI_RETAG_GROUP: &str = "ai_retag_group";
 
 impl Ui {
     pub(crate) fn modal_action(&mut self, m: &mut AppModel, tracks: &[Track]) -> Effect {
@@ -248,6 +250,19 @@ impl Ui {
         }
         if menu_key.starts_with("sel_") {
             return self.selection_effect(m, tracks, menu_key);
+        }
+        if menu_key == AI_RETAG_GROUP {
+            Self::close_modal(m);
+            // The songs themselves, not a folder: the daemon would take a
+            // folder's audiobooks and films too.
+            let paths = self.group_song_paths(m, tracks, &source_key);
+            if paths.is_empty() {
+                self.flash("No songs to fix");
+                return Effect::None;
+            }
+            // Said at once; the daemon's reply (busy, no songs) replaces it.
+            self.flash(reborn_core::y2_dlp::ai_start_notice(paths.len()));
+            return Effect::Y2Dlp(reborn_core::Y2DlpRequest::AiRetag(paths));
         }
         if menu_key.starts_with("group_") {
             return self.group_effect(m, tracks, &source_key, menu_key);

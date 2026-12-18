@@ -316,6 +316,14 @@ class DaemonIntegrationTests(unittest.TestCase):
             time.sleep(0.05)
         self.fail("Timed out waiting for condition")
 
+    def test_ipc_takes_a_request_bigger_than_64k(self) -> None:
+        # Reborn's "Fix Tags with AI" on a big artist sends every song's path.
+        paths = [f"/nowhere/artist/album/{i:05d} - a long enough song name.mp3" for i in range(3000)]
+        resp = send_ipc_request(self.cfg.socket_path, {"cmd": "ai_retag", "paths": paths})
+        self.assertFalse(resp["ok"])
+        self.assertEqual(resp["error"], "No songs to fix")
+        self.assertEqual(resp["ignored"], 3000)
+
     def test_ipc_enqueue_retry_search_and_status_file(self) -> None:
         # Search over Unix IPC
         search_resp = send_ipc_request(
