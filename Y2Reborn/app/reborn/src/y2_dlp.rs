@@ -1,8 +1,9 @@
 //! Background Unix-socket IPC client connecting Y2Reborn to `y2-dlp-daemon`.
 use crate::Runtime;
 use reborn_core::y2_dlp::{
-    has_work, ipc_read_error, DrainWatch, Y2DlpIpcResponse, Y2DlpRequest, Y2DlpSearchResult,
-    Y2DlpStatus, DEFAULT_SOCKET_PATH, DEFAULT_STATUS_PATH, SEARCH_TIMEOUT_SECS,
+    ai_running, ai_start_notice, has_work, ipc_read_error, AiJobWatch, DrainWatch,
+    Y2DlpIpcResponse, Y2DlpRequest, Y2DlpSearchResult, Y2DlpStatus, DEFAULT_SOCKET_PATH,
+    DEFAULT_STATUS_PATH, SEARCH_TIMEOUT_SECS,
 };
 use reborn_core::{Event, Screen};
 use serde_json::json;
@@ -38,6 +39,8 @@ pub(crate) struct Y2DlpWorker {
     last_poll: Option<Instant>,
     last_anim: Option<Instant>,
     drain: DrainWatch,
+    /// Tells once when an AI re-tag job (or its undo) ends.
+    ai_watch: AiJobWatch,
     /// The queue drained after finishing new songs; scan when the scanner is free.
     scan_due: bool,
 }
@@ -59,6 +62,7 @@ impl Y2DlpWorker {
             last_poll: None,
             last_anim: None,
             drain: DrainWatch::default(),
+            ai_watch: AiJobWatch::default(),
             scan_due: false,
         }
     }
@@ -120,54 +124,13 @@ impl Runner {
                     let _ = self.tx.send(Y2DlpReply::Token(res));
                 }
                 other => {
-                    let (payload, notice_label) = match other {
-                        Y2DlpRequest::Enqueue {
-                            url,
-                            title,
-                            channel,
-                            video,
-                        } => (
-                            json!({
-                                "cmd": "enqueue",
-                                "url": url,
-                                "title": title,
-                                "channel": channel,
-                                "mode": if video { "video" } else { "audio" },
-                            }),
-                            None,
-                        ),
-                        Y2DlpRequest::Cancel(id) => (json!({"cmd": "cancel", "id": id}), None),
-                        Y2DlpRequest::Retry(id) => (json!({"cmd": "retry", "id": id}), None),
-                        Y2DlpRequest::ClearFinished => (json!({"cmd": "clear_finished"}), None),
-                        Y2DlpRequest::TogglePause => (json!({"cmd": "toggle_pause"}), None),
-                        Y2DlpRequest::ScanQueue => (json!({"cmd": "scan_queue"}), Some("scan")),
-                        Y2DlpRequest::SetFormat(audio_format) => (
-                            json!({"cmd": "set_config", "audio_format": audio_format}),
-                            None,
-                        ),
-                        Y2DlpRequest::SetOutputDir(output_dir) => {
-                            (json!({"cmd": "set_config", "output_dir": output_dir}), None)
-                        }
-                        Y2DlpRequest::UpdateYtDlp => {
-                            (json!({"cmd": "update_yt_dlp"}), Some("update"))
-                        }
-                        Y2DlpRequest::Refresh
-                        | Y2DlpRequest::Search(_)
-                        | Y2DlpRequest::IssueToken { .. } => continue,
+                    let Some((payload, notice_label)) = control_payload(other) else {
+                        continue;
                     };
                     match ipc_call(payload, CONTROL_TIMEOUT) {
                         Ok(resp) => {
-                            if !resp.ok && !resp.error.is_empty() {
-                                let _ = self.tx.send(Y2DlpReply::Notice(resp.error));
-                            } else if notice_label == Some("scan") {
-                                let msg = if resp.added == 0 {
-                                    "No new URLs in queue.txt".into()
-                                } else {
-                                    format!("Queued {} from queue.txt", resp.added)
-                                };
-                                let _ = self.tx.send(Y2DlpReply::Notice(msg));
-                            } else if notice_label == Some("update") && !resp.message.is_empty() {
-                                let _ = self.tx.send(Y2DlpReply::Notice(resp.message));
+                            if let Some(notice) = control_notice(notice_label, resp) {
+                                let _ = self.tx.send(Y2DlpReply::Notice(notice));
                             }
                             let _ = self.tx.send(Y2DlpReply::Status(fetch_status()));
                         }
@@ -178,6 +141,64 @@ impl Runner {
                 }
             }
         }
+    }
+}
+
+/// The control command for a request answered by a status, and the
+/// kind of notice its reply gives; `None` for the requests run apart.
+fn control_payload(req: Y2DlpRequest) -> Option<(serde_json::Value, Option<&'static str>)> {
+    Some(match req {
+        Y2DlpRequest::Enqueue {
+            url,
+            title,
+            channel,
+            video,
+        } => (
+            json!({
+                "cmd": "enqueue",
+                "url": url,
+                "title": title,
+                "channel": channel,
+                "mode": if video { "video" } else { "audio" },
+            }),
+            None,
+        ),
+        Y2DlpRequest::Cancel(id) => (json!({"cmd": "cancel", "id": id}), None),
+        Y2DlpRequest::Retry(id) => (json!({"cmd": "retry", "id": id}), None),
+        Y2DlpRequest::ClearFinished => (json!({"cmd": "clear_finished"}), None),
+        Y2DlpRequest::TogglePause => (json!({"cmd": "toggle_pause"}), None),
+        Y2DlpRequest::ScanQueue => (json!({"cmd": "scan_queue"}), Some("scan")),
+        Y2DlpRequest::SetFormat(audio_format) => (
+            json!({"cmd": "set_config", "audio_format": audio_format}),
+            None,
+        ),
+        Y2DlpRequest::SetOutputDir(output_dir) => {
+            (json!({"cmd": "set_config", "output_dir": output_dir}), None)
+        }
+        Y2DlpRequest::UpdateYtDlp => (json!({"cmd": "update_yt_dlp"}), Some("update")),
+        Y2DlpRequest::AiRetag(paths) => (json!({"cmd": "ai_retag", "paths": paths}), Some("ai")),
+        Y2DlpRequest::AiRetagAll => (json!({"cmd": "ai_retag_all"}), Some("ai")),
+        Y2DlpRequest::AiRetagCancel => (json!({"cmd": "ai_retag_cancel"}), Some("ai_cancel")),
+        Y2DlpRequest::AiUndo => (json!({"cmd": "ai_undo"}), None),
+        Y2DlpRequest::Refresh | Y2DlpRequest::Search(_) | Y2DlpRequest::IssueToken { .. } => {
+            return None
+        }
+    })
+}
+
+/// The notice a control command's reply gives, if any: its error, or what
+/// the command started.
+fn control_notice(label: Option<&str>, resp: Y2DlpIpcResponse) -> Option<String> {
+    if !resp.ok && !resp.error.is_empty() {
+        return Some(resp.error);
+    }
+    match label {
+        Some("scan") if resp.added == 0 => Some("No new URLs in queue.txt".into()),
+        Some("scan") => Some(format!("Queued {} from queue.txt", resp.added)),
+        Some("update") if !resp.message.is_empty() => Some(resp.message),
+        Some("ai") if resp.ok => Some(ai_start_notice(resp.total)),
+        Some("ai_cancel") if resp.cancelled => Some("Stopping after this song...".into()),
+        _ => None,
     }
 }
 
@@ -232,6 +253,9 @@ impl Runtime {
                     if self.y2_dlp.drain.observe(&status) {
                         self.y2_dlp.scan_due = true;
                     }
+                    if let Some(notice) = self.y2_dlp.ai_watch.observe(&status) {
+                        self.ui.flash(notice);
+                    }
                     self.ui.y2_dlp.status = status;
                     self.ui.y2_dlp.daemon_online = true;
                     self.ui.y2_dlp.daemon_error = None;
@@ -272,7 +296,9 @@ impl Runtime {
         );
         let interval = if on_y2_dlp {
             Some(POLL_INTERVAL)
-        } else if self.ui.y2_dlp.daemon_online && has_work(&self.ui.y2_dlp.status) {
+        } else if self.ui.y2_dlp.daemon_online
+            && (has_work(&self.ui.y2_dlp.status) || ai_running(&self.ui.y2_dlp.status))
+        {
             Some(BACKGROUND_POLL_INTERVAL)
         } else {
             None
@@ -319,5 +345,110 @@ impl Runtime {
             self.model.apply(Event::LibraryScanStarted);
             self.dirty.mark_render();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reply(raw: &str) -> Y2DlpIpcResponse {
+        serde_json::from_str(raw).expect("reply JSON")
+    }
+
+    #[test]
+    fn ai_requests_become_daemon_commands() {
+        let paths = vec![
+            "/media/sd/Music/a.mp3".to_owned(),
+            "/media/sd/Music/Nirvana".into(),
+        ];
+        assert_eq!(
+            control_payload(Y2DlpRequest::AiRetag(paths)),
+            Some((
+                json!({"cmd": "ai_retag", "paths": ["/media/sd/Music/a.mp3", "/media/sd/Music/Nirvana"]}),
+                Some("ai")
+            ))
+        );
+        assert_eq!(
+            control_payload(Y2DlpRequest::AiRetagAll),
+            Some((json!({"cmd": "ai_retag_all"}), Some("ai")))
+        );
+        assert_eq!(
+            control_payload(Y2DlpRequest::AiRetagCancel),
+            Some((json!({"cmd": "ai_retag_cancel"}), Some("ai_cancel")))
+        );
+        assert_eq!(
+            control_payload(Y2DlpRequest::AiUndo),
+            Some((json!({"cmd": "ai_undo"}), None))
+        );
+        // Run apart, not as a control command.
+        assert_eq!(control_payload(Y2DlpRequest::Refresh), None);
+        assert_eq!(control_payload(Y2DlpRequest::Search("x".into())), None);
+    }
+
+    #[test]
+    fn ai_command_replies_give_short_notices() {
+        assert_eq!(
+            control_notice(Some("ai"), reply(r#"{"ok": true, "total": 1}"#)).as_deref(),
+            Some("Asking the AI...")
+        );
+        assert_eq!(
+            control_notice(
+                Some("ai"),
+                reply(r#"{"ok": true, "total": 12, "ignored": 2}"#)
+            )
+            .as_deref(),
+            Some("Fixing tags of 12 songs with AI...")
+        );
+        assert_eq!(
+            control_notice(
+                Some("ai"),
+                reply(r#"{"ok": false, "error": "Fixing tags with AI is already running"}"#)
+            )
+            .as_deref(),
+            Some("Fixing tags with AI is already running")
+        );
+        assert_eq!(
+            control_notice(
+                Some("ai"),
+                reply(r#"{"ok": false, "error": "No songs to fix"}"#)
+            )
+            .as_deref(),
+            Some("No songs to fix")
+        );
+        assert_eq!(
+            control_notice(
+                Some("ai_cancel"),
+                reply(r#"{"ok": true, "cancelled": true}"#)
+            )
+            .as_deref(),
+            Some("Stopping after this song...")
+        );
+        assert_eq!(
+            control_notice(
+                Some("ai_cancel"),
+                reply(r#"{"ok": true, "cancelled": false}"#)
+            ),
+            None
+        );
+        // Undo says nothing at once: its end notice comes from the status.
+        assert_eq!(control_notice(None, reply(r#"{"ok": true}"#)), None);
+        // The older commands keep their notices.
+        assert_eq!(
+            control_notice(Some("scan"), reply(r#"{"ok": true, "added": 0}"#)).as_deref(),
+            Some("No new URLs in queue.txt")
+        );
+        assert_eq!(
+            control_notice(Some("scan"), reply(r#"{"ok": true, "added": 3}"#)).as_deref(),
+            Some("Queued 3 from queue.txt")
+        );
+        assert_eq!(
+            control_notice(
+                Some("update"),
+                reply(r#"{"ok": true, "message": "Updated"}"#)
+            )
+            .as_deref(),
+            Some("Updated")
+        );
     }
 }

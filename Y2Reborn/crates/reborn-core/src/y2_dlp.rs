@@ -41,6 +41,15 @@ pub enum Y2DlpRequest {
         path: String,
         delete: bool,
     },
+    /// Fix Tags with AI: songs and/or folders of the library (a folder is
+    /// every song under it). Progress then shows in `Y2DlpStatus::ai_retag`.
+    AiRetag(Vec<String>),
+    /// Fix All Tags with AI: every song of the library.
+    AiRetagAll,
+    /// Stop the AI job after the song in hand.
+    AiRetagCancel,
+    /// Undo AI Tags: put back the tags of the last AI run.
+    AiUndo,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -151,6 +160,135 @@ pub struct Y2DlpStatus {
     pub queued_count: usize,
     #[serde(default)]
     pub items: Vec<Y2DlpItem>,
+    /// The AI re-tag job (idle from a daemon that predates it).
+    #[serde(default)]
+    pub ai_retag: Y2DlpAiJob,
+}
+
+/// The daemon's AI re-tag job, `status.ai_retag`. States: `idle` (never ran),
+/// `running`, `waiting` (the AI's rate limit: it goes on by itself after
+/// `resume_in` s), `cancelling`, `undoing`; at the end `done`, `cancelled`,
+/// `undone` or `error` (`message` says why).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Y2DlpAiJob {
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub running: bool,
+    #[serde(default)]
+    pub done: usize,
+    #[serde(default)]
+    pub total: usize,
+    /// Songs changed (for an undo: songs put back).
+    #[serde(default)]
+    pub fixed: usize,
+    /// Songs left as they were (for an undo: changed since, or gone).
+    #[serde(default)]
+    pub skipped: usize,
+    #[serde(default)]
+    pub current: String,
+    #[serde(default)]
+    pub message: String,
+    #[serde(default)]
+    pub run: String,
+    #[serde(default)]
+    pub resume_in: u64,
+    /// AI runs that can still be undone (0: Undo AI Tags has nothing to do).
+    #[serde(default)]
+    pub undo_runs: usize,
+    #[serde(default)]
+    pub started_at: f64,
+    #[serde(default)]
+    pub finished_at: f64,
+}
+
+/// Whether an AI job state is an end state the owner should hear about.
+fn ai_ended(state: &str) -> bool {
+    matches!(state, "done" | "cancelled" | "undone" | "error")
+}
+
+/// "1 song" / "3 songs".
+fn songs(n: usize) -> String {
+    if n == 1 {
+        "1 song".into()
+    } else {
+        format!("{n} songs")
+    }
+}
+
+/// Notice when an AI job is accepted: one song is just being asked about.
+pub fn ai_start_notice(total: usize) -> String {
+    if total <= 1 {
+        "Asking the AI...".into()
+    } else {
+        format!("Fixing tags of {} with AI...", songs(total))
+    }
+}
+
+/// One line of progress while the AI job runs; `None` when none runs.
+pub fn ai_progress(job: &Y2DlpAiJob) -> Option<String> {
+    let count = format!("{}/{}", job.done, job.total);
+    match job.state.as_str() {
+        "running" if job.total <= 1 => Some("Asking the AI...".into()),
+        "running" => Some(format!("Fixing tags {count} · {} fixed", job.fixed)),
+        "waiting" => Some(format!(
+            "AI is busy, going on in {}",
+            format_elapsed(job.resume_in.min(u64::from(u32::MAX)) as u32)
+        )),
+        "cancelling" => Some("Stopping after this song...".into()),
+        "undoing" => Some(format!("Undoing AI tags {count}")),
+        _ => None,
+    }
+}
+
+/// The notice for an AI job that has ended; `None` while it runs or idles.
+/// "312 fixed, 9 left as they were".
+pub fn ai_end_notice(job: &Y2DlpAiJob) -> Option<String> {
+    let counts = format!("{} fixed, {} left as they were", job.fixed, job.skipped);
+    let msg = job.message.trim();
+    Some(match job.state.as_str() {
+        "done" if job.total == 1 && job.fixed == 1 => "Tags fixed".into(),
+        "done" if job.total == 1 => "Tags left as they were".into(),
+        "done" => counts,
+        "cancelled" => format!("Stopped: {counts}"),
+        "undone" if !msg.is_empty() => msg.to_owned(),
+        "undone" if job.skipped > 0 => format!(
+            "Put back {}, {} changed since",
+            songs(job.fixed),
+            job.skipped
+        ),
+        "undone" => format!("Put back {}", songs(job.fixed)),
+        "error" if msg.is_empty() => "Fixing tags stopped".into(),
+        "error" if msg.starts_with("Stopped") => msg.to_owned(),
+        "error" => format!("Fixing tags stopped: {msg}"),
+        _ => return None,
+    })
+}
+
+/// Watches daemon statuses for an AI job that ends, to tell the owner once.
+/// A job that ended before the first status (before Reborn started) is not
+/// told; a fast one (an empty undo) still is, by its new `finished_at`.
+#[derive(Clone, Debug, Default)]
+pub struct AiJobWatch {
+    /// `finished_at` of the last end told (or seen first); `None` before the first status.
+    last_end: Option<f64>,
+}
+
+impl AiJobWatch {
+    /// Feed every status; the end notice once per job that ends.
+    pub fn observe(&mut self, status: &Y2DlpStatus) -> Option<String> {
+        let job = &status.ai_retag;
+        let end = if ai_ended(&job.state) {
+            job.finished_at
+        } else {
+            0.0
+        };
+        let last = self.last_end.replace(end)?;
+        if end == 0.0 || end == last {
+            return None;
+        }
+        ai_end_notice(job)
+    }
 }
 
 /// Envelope returned by the `y2-dlp` Unix domain socket IPC.
@@ -173,6 +311,18 @@ pub struct Y2DlpIpcResponse {
     pub token: String,
     #[serde(default)]
     pub url: String,
+    /// `ai_retag` / `ai_retag_all`: songs the job will look at, and names
+    /// left out (outside the library, missing, not audio).
+    #[serde(default)]
+    pub total: usize,
+    #[serde(default)]
+    pub ignored: usize,
+    /// `ai_retag_cancel`: a running job was asked to stop.
+    #[serde(default)]
+    pub cancelled: bool,
+    /// The AI job as the command left it.
+    #[serde(default)]
+    pub ai_retag: Option<Y2DlpAiJob>,
 }
 
 /// Cycle to the next supported audio format (`m4a` -> `opus` -> `mp3` -> `m4a`).
@@ -272,6 +422,15 @@ pub fn item_hint(item: &Y2DlpItem) -> Option<String> {
         parts.push("this step takes up to 3 min".into());
     }
     Some(parts.join(" · "))
+}
+
+/// True while the daemon's AI job runs (its status is then followed).
+pub fn ai_running(status: &Y2DlpStatus) -> bool {
+    status.ai_retag.running
+        || matches!(
+            status.ai_retag.state.as_str(),
+            "running" | "waiting" | "cancelling" | "undoing"
+        )
 }
 
 /// True while the daemon is downloading or has songs waiting.
@@ -389,6 +548,168 @@ mod tests {
         // A queue that only failed, or was cleared, asks for nothing.
         assert!(!watch.observe(&status_of(&[("d", "error")], 0)));
         assert!(!watch.observe(&status_of(&[], 0)));
+    }
+
+    fn ai_status(job: serde_json::Value) -> Y2DlpStatus {
+        serde_json::from_value(serde_json::json!({"ai_retag": job})).expect("status JSON")
+    }
+
+    #[test]
+    fn parses_the_ai_job_and_its_command_replies() {
+        // A daemon that predates the AI job: idle, nothing to undo.
+        let old: Y2DlpStatus = serde_json::from_str(r#"{"paused": false}"#).expect("old status");
+        assert_eq!(old.ai_retag, Y2DlpAiJob::default());
+        assert!(!ai_running(&old));
+
+        let raw = r#"{"ok": true, "total": 12, "ignored": 1, "ai_retag": {
+            "state": "running", "running": true, "done": 0, "total": 12, "fixed": 0,
+            "skipped": 0, "current": "/media/sd/Music/a.mp3", "message": "", "run": "r1",
+            "resume_in": 0, "undo_runs": 2, "started_at": 1766000000.5, "finished_at": 0.0}}"#;
+        let resp: Y2DlpIpcResponse = serde_json::from_str(raw).expect("ai_retag reply");
+        assert!(resp.ok);
+        assert_eq!((resp.total, resp.ignored), (12, 1));
+        let job = resp.ai_retag.expect("job");
+        assert_eq!(job.undo_runs, 2);
+        assert_eq!(job.current, "/media/sd/Music/a.mp3");
+
+        let cancel: Y2DlpIpcResponse =
+            serde_json::from_str(r#"{"ok": true, "cancelled": true}"#).expect("cancel reply");
+        assert!(cancel.cancelled);
+        let busy: Y2DlpIpcResponse = serde_json::from_str(
+            r#"{"ok": false, "error": "Fixing tags with AI is already running"}"#,
+        )
+        .expect("busy reply");
+        assert!(!busy.ok && busy.error.contains("already running"));
+    }
+
+    #[test]
+    fn ai_progress_reads_each_running_state() {
+        let mut job = ai_status(serde_json::json!({
+            "state": "running", "running": true, "done": 40, "total": 312, "fixed": 31
+        }))
+        .ai_retag;
+        assert_eq!(
+            ai_progress(&job).as_deref(),
+            Some("Fixing tags 40/312 · 31 fixed")
+        );
+        job.total = 1;
+        assert_eq!(ai_progress(&job).as_deref(), Some("Asking the AI..."));
+        job.state = "waiting".into();
+        job.resume_in = 75;
+        assert_eq!(
+            ai_progress(&job).as_deref(),
+            Some("AI is busy, going on in 1:15")
+        );
+        job.state = "cancelling".into();
+        assert_eq!(
+            ai_progress(&job).as_deref(),
+            Some("Stopping after this song...")
+        );
+        job.state = "undoing".into();
+        job.done = 3;
+        job.total = 10;
+        assert_eq!(ai_progress(&job).as_deref(), Some("Undoing AI tags 3/10"));
+        for ended in ["idle", "done", "cancelled", "undone", "error", ""] {
+            job.state = ended.into();
+            assert_eq!(ai_progress(&job), None, "{ended}");
+        }
+        assert_eq!(ai_start_notice(1), "Asking the AI...");
+        assert_eq!(ai_start_notice(0), "Asking the AI...");
+        assert_eq!(ai_start_notice(12), "Fixing tags of 12 songs with AI...");
+    }
+
+    #[test]
+    fn ai_end_notices_say_what_happened() {
+        let notice = |job: serde_json::Value| ai_end_notice(&ai_status(job).ai_retag);
+        use serde_json::json;
+        assert_eq!(
+            notice(json!({"state": "done", "total": 321, "fixed": 312, "skipped": 9})).as_deref(),
+            Some("312 fixed, 9 left as they were")
+        );
+        assert_eq!(
+            notice(json!({"state": "done", "total": 1, "fixed": 1})).as_deref(),
+            Some("Tags fixed")
+        );
+        assert_eq!(
+            notice(json!({"state": "done", "total": 1, "skipped": 1})).as_deref(),
+            Some("Tags left as they were")
+        );
+        assert_eq!(
+            notice(json!({"state": "cancelled", "total": 50, "fixed": 4, "skipped": 2})).as_deref(),
+            Some("Stopped: 4 fixed, 2 left as they were")
+        );
+        assert_eq!(
+            notice(json!({"state": "undone", "fixed": 4})).as_deref(),
+            Some("Put back 4 songs")
+        );
+        assert_eq!(
+            notice(json!({"state": "undone", "fixed": 1, "skipped": 2})).as_deref(),
+            Some("Put back 1 song, 2 changed since")
+        );
+        assert_eq!(
+            notice(json!({"state": "undone", "message": "Nothing to undo"})).as_deref(),
+            Some("Nothing to undo")
+        );
+        assert_eq!(
+            notice(json!({"state": "error", "message": "AI unreachable"})).as_deref(),
+            Some("Fixing tags stopped: AI unreachable")
+        );
+        assert_eq!(
+            notice(json!({"state": "error", "message": "Stopped: boom"})).as_deref(),
+            Some("Stopped: boom")
+        );
+        assert_eq!(
+            notice(json!({"state": "error"})).as_deref(),
+            Some("Fixing tags stopped")
+        );
+        for quiet in ["idle", "running", "waiting", "cancelling", "undoing"] {
+            assert_eq!(notice(json!({"state": quiet})), None, "{quiet}");
+        }
+    }
+
+    #[test]
+    fn an_ai_job_that_ends_is_told_once() {
+        use serde_json::json;
+        let mut watch = AiJobWatch::default();
+        // A job that ended before Reborn started is old news.
+        let old = ai_status(json!({"state": "done", "fixed": 3, "total": 5, "finished_at": 10.0}));
+        assert_eq!(watch.observe(&old), None);
+        assert_eq!(watch.observe(&old), None);
+
+        let running = ai_status(json!({"state": "running", "running": true, "total": 5}));
+        assert!(ai_running(&running));
+        assert_eq!(watch.observe(&running), None);
+        let done = ai_status(
+            json!({"state": "done", "total": 5, "fixed": 4, "skipped": 1, "finished_at": 20.0}),
+        );
+        assert!(!ai_running(&done));
+        assert_eq!(
+            watch.observe(&done).as_deref(),
+            Some("4 fixed, 1 left as they were")
+        );
+        assert_eq!(watch.observe(&done), None);
+
+        // An empty undo ends before any poll sees it running: still told.
+        let undone = ai_status(
+            json!({"state": "undone", "message": "Nothing to undo", "finished_at": 30.0}),
+        );
+        assert_eq!(watch.observe(&undone).as_deref(), Some("Nothing to undo"));
+        assert_eq!(watch.observe(&undone), None);
+
+        // A restarted daemon is idle again: nothing to tell.
+        assert_eq!(watch.observe(&ai_status(json!({"state": "idle"}))), None);
+
+        // Seen idle first, then the same end comes back: told once.
+        let mut fresh = AiJobWatch::default();
+        assert_eq!(fresh.observe(&ai_status(json!({"state": "idle"}))), None);
+        assert_eq!(
+            fresh
+                .observe(&ai_status(
+                    json!({"state": "cancelled", "fixed": 1, "finished_at": 5.0})
+                ))
+                .as_deref(),
+            Some("Stopped: 1 fixed, 0 left as they were")
+        );
     }
 
     #[test]
