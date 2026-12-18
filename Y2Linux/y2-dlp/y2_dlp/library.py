@@ -374,14 +374,16 @@ class Library:
         return self._write(change, paths)
 
     def write_tags(self, path: str, fields: dict[str, Any], art: bytes | None = None,
-                   before: Callable[[], Any] | None = None, also: Iterable[str] = ()) -> Song:
+                   before: Callable[[], Any] | None = None, also: Iterable[str] = (),
+                   drop_art: bool = False) -> Song:
         """Write title, artist, album, album artist, year, genre and track
-        number (and a JPEG cover) into the song. Only the fields given change.
+        number (and a JPEG or PNG cover) into the song. Only the fields given
+        change; `drop_art` removes the embedded cover instead.
         `before` runs first in the same write window (the card is opened for it
         too when a path in `also` is on it); if it raises, nothing is written."""
         self._check(path)
-        if art is not None and (len(art) > MAX_ART or not art.startswith(b"\xff\xd8")):
-            raise ValueError("The cover must be a JPEG of at most 4 MB")
+        if art is not None and (len(art) > MAX_ART or not art.startswith((JPEG_MAGIC, PNG_MAGIC))):
+            raise ValueError("The cover must be a JPEG or PNG of at most 4 MB")
 
         def change() -> Song:
             audio = self._opener(path)
@@ -392,6 +394,8 @@ class Library:
             if getattr(audio, "tags", None) is None:
                 audio.add_tags()
             apply_tags(audio, fields, art)
+            if drop_art:
+                remove_art(audio)
             audio.save()
             return read_song(path, self._opener)
 
@@ -427,6 +431,29 @@ def embedded_art(audio: Any) -> tuple[bytes, str] | None:
     return None
 
 
+JPEG_MAGIC = b"\xff\xd8"
+PNG_MAGIC = b"\x89PNG"
+
+
+def _mime(art: bytes) -> str:
+    return "image/png" if art.startswith(PNG_MAGIC) else "image/jpeg"
+
+
+def remove_art(audio: Any) -> None:
+    """Remove the embedded cover (all of them)."""
+    if hasattr(audio, "clear_pictures"):
+        audio.clear_pictures()
+    t = getattr(audio, "tags", None)
+    if t is None or not hasattr(t, "keys"):
+        return
+    if hasattr(t, "delall"):  # ID3
+        t.delall("APIC")
+        return
+    for k in list(t.keys()):
+        if k == "covr" or k.lower() == "metadata_block_picture":
+            del t[k]
+
+
 TAG_FIELDS = ("title", "artist", "album", "album_artist", "year", "genre", "track_no")
 
 
@@ -458,7 +485,8 @@ def apply_tags(audio: Any, fields: dict[str, Any], art: bytes | None) -> None:
         if art:
             from mutagen.mp4 import MP4Cover
 
-            t["covr"] = [MP4Cover(art, imageformat=MP4Cover.FORMAT_JPEG)]
+            fmt = MP4Cover.FORMAT_PNG if art.startswith(PNG_MAGIC) else MP4Cover.FORMAT_JPEG
+            t["covr"] = [MP4Cover(art, imageformat=fmt)]
     elif kind == "id3":
         from mutagen import id3
 
@@ -471,7 +499,7 @@ def apply_tags(audio: Any, fields: dict[str, Any], art: bytes | None) -> None:
                     t.add(frame(encoding=3, text=[vals[k]]))
         if art:
             t.delall("APIC")
-            t.add(id3.APIC(encoding=3, mime="image/jpeg", type=3, desc="Cover", data=art))
+            t.add(id3.APIC(encoding=3, mime=_mime(art), type=3, desc="Cover", data=art))
     elif kind == "vorbis":
         names = {"title": "title", "artist": "artist", "album": "album", "album_artist": "albumartist",
                  "year": "date", "genre": "genre", "track_no": "tracknumber"}
@@ -486,7 +514,7 @@ def apply_tags(audio: Any, fields: dict[str, Any], art: bytes | None) -> None:
 
             pic = Picture()
             pic.type = 3
-            pic.mime = "image/jpeg"
+            pic.mime = _mime(art)
             pic.data = art
             if hasattr(audio, "add_picture"):  # FLAC keeps pictures in their own block
                 audio.clear_pictures()

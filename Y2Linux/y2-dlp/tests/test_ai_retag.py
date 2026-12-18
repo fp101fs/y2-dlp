@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import struct
 import sys
 import tempfile
 import unittest
@@ -428,6 +429,187 @@ class WriteAndUndoTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ai_retag.Run(self.lib, self.undo).write(outside, self.proposed)
         self.assertEqual(self.log(), [])
+
+
+
+def jpeg(w: int, h: int, fill: bytes = b"") -> bytes:
+    """Just enough of a JPEG for its size to be read (SOF0 after an APP0)."""
+    app0 = b"\xff\xe0" + struct.pack(">H", 16) + b"JFIF\x00" + b"\x00" * 9
+    sof = b"\xff\xc0" + struct.pack(">HBHH", 11, 8, h, w) + b"\x01\x01\x11\x00"
+    return b"\xff\xd8" + app0 + sof + fill + b"\xff\xd9"
+
+
+def png(w: int, h: int) -> bytes:
+    return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", w, h) + b"\x08\x02\x00\x00\x00"
+
+
+def result(**kw: Any) -> dict[str, Any]:
+    r = {"wrapperType": "track", "kind": "song", "artistName": "Rick Astley",
+         "trackName": "Never Gonna Give You Up", "collectionName": "Whenever You Need Somebody",
+         "trackTimeMillis": 213000, "releaseDate": "1987-11-12T08:00:00Z", "primaryGenreName": "Pop",
+         "trackNumber": 1, "trackCount": 10,
+         "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/x/100x100bb.jpg", "trackId": 1}
+    r.update(kw)
+    return r
+
+
+AI_TAGS = {"title": "Never Gonna Give You Up", "artist": "Rick Astley",
+           "album": "Whenever You Need Somebody", "album_artist": "", "year": "", "genre": "", "track_no": ""}
+
+
+class CoverMatchTests(unittest.TestCase):
+    def test_image_sizes_and_which_covers_get_replaced(self) -> None:
+        self.assertEqual(ai_retag.image_size(jpeg(1280, 720)), (1280, 720))
+        self.assertEqual(ai_retag.image_size(jpeg(600, 600)), (600, 600))
+        self.assertEqual(ai_retag.image_size(png(480, 360)), (480, 360))
+        self.assertIsNone(ai_retag.image_size(b"GIF89a"))
+        self.assertIsNone(ai_retag.image_size(b"\xff\xd8\x00\x00"))
+        self.assertTrue(ai_retag.needs_cover(None))
+        self.assertTrue(ai_retag.needs_cover(jpeg(1280, 720)))  # a video frame
+        self.assertTrue(ai_retag.needs_cover(png(480, 360)))
+        self.assertFalse(ai_retag.needs_cover(jpeg(600, 600)))  # a real cover stays
+        self.assertFalse(ai_retag.needs_cover(jpeg(600, 594)))
+        self.assertFalse(ai_retag.needs_cover(b"\xff\xd8junk"))  # can't tell: left alone
+
+    def test_a_match_must_agree_with_the_ai(self) -> None:
+        found = ai_retag.itunes_match([result()], AI_TAGS, 212.0)
+        self.assertEqual((found.album, found.year, found.genre, found.track_no), ("Whenever You Need Somebody", "1987", "Pop", 1))
+        self.assertTrue(found.artwork_url.endswith("/600x600bb.jpg"))
+        for bad in (result(artistName="Rick Ross"), result(trackName="Together Forever"),
+                    result(trackTimeMillis=300000), result(collectionName="Greatest Hits"),
+                    result(kind="music-video")):
+            self.assertIsNone(ai_retag.itunes_match([bad], AI_TAGS, 212.0), bad)
+        self.assertIsNone(ai_retag.itunes_match([result()], AI_TAGS, None))
+        self.assertIsNone(ai_retag.itunes_match([result()], {**AI_TAGS, "artist": ""}, 212.0))
+        # An official video may be longer than the album take.
+        self.assertIsNone(ai_retag.itunes_match([result()], AI_TAGS, 240.0))
+        self.assertIsNotNone(ai_retag.itunes_match([result()], AI_TAGS, 240.0, music_video=True))
+        # Same album with an edition note still agrees.
+        self.assertIsNotNone(ai_retag.itunes_match([result(collectionName="Whenever You Need Somebody (2022 Remaster)")],
+                                                   AI_TAGS, 212.0))
+
+    def test_without_an_album_the_original_album_wins(self) -> None:
+        results = [result(collectionName="Greatest Hits", releaseDate="2002-01-01T00:00:00Z", trackNumber=3),
+                   result(collectionName="Never Gonna Give You Up - Single", releaseDate="1987-07-27T00:00:00Z"),
+                   result()]
+        found = ai_retag.itunes_match(results, {**AI_TAGS, "album": ""}, 213.0)
+        self.assertEqual(found.album, "Whenever You Need Somebody")
+
+    def test_only_empty_fields_are_filled(self) -> None:
+        found = ai_retag.itunes_match([result()], AI_TAGS, 213.0)
+        out = ai_retag.fill_empty({**AI_TAGS, "genre": "Dance-Pop"}, found)
+        self.assertEqual(out, {**AI_TAGS, "album_artist": "Rick Astley", "year": "1987", "genre": "Dance-Pop",
+                               "track_no": "1/10"})
+        kept = ai_retag.fill_empty({**AI_TAGS, "year": "1988", "track_no": "4"}, found)
+        self.assertEqual((kept["year"], kept["track_no"]), ("1988", "4"))
+
+
+class FakeLookup:
+    def __init__(self, results: list[dict[str, Any]], art: bytes = b"", fail: Exception | None = None) -> None:
+        self.results, self.art, self.fail = results, art, fail
+        self.terms: list[str] = []
+        self.urls: list[str] = []
+
+    def search(self, term: str) -> list[dict[str, Any]]:
+        self.terms.append(term)
+        if self.fail is not None:
+            raise self.fail
+        return self.results
+
+    def artwork(self, url: str) -> bytes:
+        self.urls.append(url)
+        return self.art
+
+
+@unittest.skipUnless(HAVE_MUTAGEN, "needs mutagen")
+class CoversTests(unittest.TestCase):
+    def setUp(self) -> None:
+        WriteAndUndoTests.setUp(self)  # type: ignore[arg-type]
+        self.secs = Library.song(self.lib, self.a).duration
+        self.cover = jpeg(600, 600, b"cover")
+        self.frame = png(1280, 720)
+
+    log = WriteAndUndoTests.log
+
+    def fake(self, **kw: Any) -> FakeLookup:
+        return FakeLookup([result(trackTimeMillis=int(self.secs * 1000))], self.cover, **kw)
+
+    def test_off_when_online_tags_are_off(self) -> None:
+        lk = self.fake()
+        tags, art, note = ai_retag.Covers(lk, enabled=False).add(self.lib, self.a, AI_TAGS)
+        self.assertEqual((tags, art), (AI_TAGS, None))
+        self.assertEqual(lk.terms, [])
+        self.assertIn("off", note)
+
+    def test_a_match_brings_the_cover_and_empty_fields(self) -> None:
+        lk = self.fake()
+        tags, art, note = ai_retag.Covers(lk).add(self.lib, self.a, AI_TAGS)
+        self.assertEqual(lk.terms, ["Rick Astley Never Gonna Give You Up"])
+        self.assertEqual(art, self.cover)
+        self.assertEqual((tags["year"], tags["genre"], tags["track_no"], tags["album"]),
+                         ("1987", "Pop", "1/10", "Whenever You Need Somebody"))
+        self.assertIn("matched on iTunes", note)
+
+    def test_a_square_cover_is_kept_and_no_match_changes_nothing(self) -> None:
+        self.lib.write_tags(self.a, {}, art=self.cover)
+        tags, art, _ = ai_retag.Covers(self.fake()).add(self.lib, self.a, AI_TAGS)
+        self.assertIsNone(art)
+        self.assertEqual(tags["year"], "1987")  # empty fields still filled
+        other = {**AI_TAGS, "album": "Hold Me in Your Arms"}
+        lk = self.fake()
+        self.assertEqual(ai_retag.Covers(lk).add(self.lib, self.a, other)[:2], (other, None))
+        self.assertEqual(lk.urls, [])
+
+    def test_lookup_failures_change_nothing_and_a_rate_limit_stops_the_run(self) -> None:
+        from y2_dlp.lookup import LookupFailed, RateLimited
+
+        tags, art, note = ai_retag.Covers(self.fake(fail=LookupFailed("offline"))).add(self.lib, self.a, AI_TAGS)
+        self.assertEqual((tags, art), (AI_TAGS, None))
+        self.assertIn("offline", note)
+        lk = self.fake(fail=RateLimited("HTTP 429"))
+        covers = ai_retag.Covers(lk)
+        covers.add(self.lib, self.a, AI_TAGS)
+        self.assertEqual(covers.add(self.lib, self.b, AI_TAGS)[:2], (AI_TAGS, None))
+        self.assertEqual(len(lk.terms), 1)
+        self.assertIn("rate limit", covers.stopped)
+
+    def test_a_cover_is_written_and_undone_back_to_the_video_frame(self) -> None:
+        from y2_dlp.library import embedded_art, _open
+
+        self.lib.write_tags(self.a, {}, art=self.frame)
+        run = ai_retag.Run(self.lib, self.undo, run_id="r1")
+        self.assertTrue(run.write(self.a, ai_retag.tags_now(self.a), art=self.cover))  # cover only
+        self.assertEqual(embedded_art(_open(self.a))[0], self.cover)
+        [rec] = self.log()
+        self.assertEqual(rec["new"], {})
+        self.assertTrue(rec["old_art"].endswith(".png"))
+        kept = os.path.join(ai_retag.art_dir(self.undo), "r1", rec["old_art"])
+        self.assertEqual(Path(kept).read_bytes(), self.frame)
+        self.assertFalse(run.write(self.a, ai_retag.tags_now(self.a), art=self.cover))  # same cover
+        self.assertEqual(ai_retag.undo_last(self.lib, self.undo)["restored"], 1)
+        self.assertEqual(embedded_art(_open(self.a)), (self.frame, "image/png"))
+        self.assertFalse(os.path.exists(os.path.join(ai_retag.art_dir(self.undo), "r1")))
+
+    def test_undo_removes_a_cover_the_song_did_not_have_unless_changed_since(self) -> None:
+        from y2_dlp.library import embedded_art, _open
+
+        ai_retag.Run(self.lib, self.undo, run_id="r1").write(self.b, AI_TAGS, art=self.cover)
+        self.assertEqual(self.log()[0]["old_art"], "")
+        ai_retag.undo_last(self.lib, self.undo)
+        self.assertIsNone(embedded_art(_open(self.b)))
+        self.assertEqual(ai_retag.tags_now(self.b)["title"], "")
+        ai_retag.Run(self.lib, self.undo, run_id="r2").write(self.a, AI_TAGS, art=self.cover)
+        mine = jpeg(500, 500, b"mine")
+        self.lib.write_tags(self.a, {}, art=mine)  # the user picked another cover since
+        ai_retag.undo_last(self.lib, self.undo)
+        self.assertEqual(embedded_art(_open(self.a))[0], mine)
+
+    def test_old_runs_take_their_kept_covers_with_them(self) -> None:
+        for i in range(ai_retag.KEEP_RUNS + 1):
+            self.lib.write_tags(self.a, {}, art=png(1280, 720 + i))
+            ai_retag.Run(self.lib, self.undo, run_id=f"r{i}").write(self.a, AI_TAGS, art=self.cover)
+        self.assertEqual(sorted(os.listdir(ai_retag.art_dir(self.undo))),
+                         [f"r{i}" for i in range(1, ai_retag.KEEP_RUNS + 1)])
 
 
 if __name__ == "__main__":
