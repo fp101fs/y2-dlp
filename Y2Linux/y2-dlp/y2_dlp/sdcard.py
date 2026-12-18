@@ -76,6 +76,20 @@ def is_writable(root: str | None = None) -> bool:
     return os.access(root, os.W_OK)
 
 
+# The platform keeps ONE hold for the "y2-dlp" holder: a release drops it
+# for everyone, and a new hold replaces the old one's end. y2-dlp opens
+# windows from several threads (a download, an AI re-tag job, a web edit),
+# so the windows open in this process share that hold: each one asks for
+# at least the longest open one's seconds, and only the last to close
+# releases it. The lock also keeps an open from racing that release.
+_held: set["WriteWindow"] = set()
+_held_lock = threading.Lock()
+
+
+def _longest(seconds: int) -> int:
+    return max([seconds, *(w.seconds for w in _held)])
+
+
 def _run(argv: list[str]) -> "subprocess.CompletedProcess[str]":
     return subprocess.run(argv, capture_output=True, text=True, timeout=20.0, check=False)
 
@@ -101,8 +115,9 @@ class WriteWindow:
     def managed(self) -> bool:
         return not bypassed() and os.access(self._bin, os.X_OK)
 
-    def _call(self, release: bool) -> tuple[bool, str]:
-        argv = [self._bin, "media", "write", "--holder", HOLDER, "--seconds", str(self.seconds), "--json"]
+    def _call(self, release: bool, seconds: int | None = None) -> tuple[bool, str]:
+        seconds = self.seconds if seconds is None else seconds
+        argv = [self._bin, "media", "write", "--holder", HOLDER, "--seconds", str(seconds), "--json"]
         if release:
             argv.append("--release")
         try:
@@ -128,11 +143,13 @@ class WriteWindow:
         if not is_mounted():
             return False, f"microSD not mounted at {sd_root()}"
         if self.managed():
-            ok, err = self._call(release=False)
-            if not ok:
-                # A card the owner made always-writable needs no window.
-                return (True, "") if is_writable() else (False, err)
-            self._opened = True
+            with _held_lock:
+                ok, err = self._call(release=False, seconds=_longest(self.seconds))
+                if not ok:
+                    # A card the owner made always-writable needs no window.
+                    return (True, "") if is_writable() else (False, err)
+                self._opened = True
+                _held.add(self)
             if self.renew_every:
                 self._thread = threading.Thread(target=self._renew, name="y2-dlp-sd-window", daemon=True)
                 self._thread.start()
@@ -144,16 +161,21 @@ class WriteWindow:
     def _renew(self) -> None:
         assert self.renew_every is not None
         while not self._stop.wait(self.renew_every):
-            self._call(release=False)
+            with _held_lock:
+                seconds = _longest(self.seconds)
+            self._call(release=False, seconds=seconds)
 
     def close(self) -> None:
         self._stop.set()
         if self._thread is not None:
             self._thread.join(timeout=2.0)
             self._thread = None
-        if self._opened:
-            self._opened = False
-            self._call(release=True)
+        with _held_lock:
+            if self._opened:
+                self._opened = False
+                _held.discard(self)
+                if not _held:  # the last one open: give the card back
+                    self._call(release=True)
 
 
 @contextmanager

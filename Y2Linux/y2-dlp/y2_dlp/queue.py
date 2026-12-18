@@ -17,6 +17,7 @@ from . import __version__
 from .ai import DEFAULT_ENDPOINT as DEFAULT_AI_ENDPOINT
 from .ai import DEFAULT_MODEL as DEFAULT_AI_MODEL
 from .ai import check_endpoint, check_model
+from .ai_job import AiRetagJob
 from .config import Config
 from .runner import (
     PHASE_DETAILS,
@@ -161,6 +162,8 @@ class DownloadManager:
         self._ip_cache: tuple[float, str] | None = None
         # A song's Edit Metadata / Delete Track from Reborn's hold menu (shared with the web page).
         self.tokens = TokenStore(clock=clock)
+        # Re-tagging songs with the AI, one job at a time (status.json "ai_retag").
+        self.ai_job = AiRetagJob(cfg, on_change=self.write_status, lease_fn=lease_fn, window_fn=window_fn)
 
         self._lock = threading.Lock()
         self._cond = threading.Condition(self._lock)
@@ -193,6 +196,7 @@ class DownloadManager:
 
     def stop(self) -> None:
         self._stop.set()
+        self.ai_job.cancel()
         with self._cond:
             if self._active_proc is not None:
                 try:
@@ -428,6 +432,7 @@ class DownloadManager:
                 "active": active,
                 "queued_count": queued_count,
                 "items": items,
+                "ai_retag": self.ai_job.snapshot(),
                 "updated_at": time.time(),
             }
 

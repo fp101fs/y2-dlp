@@ -484,6 +484,23 @@ class SdCardWriteWindowTests(unittest.TestCase):
         self.assertIn("--release", self.calls[-1])
         self.assertFalse(self.writable)
 
+    def test_overlapping_windows_share_the_hold(self) -> None:
+        # A download and an AI re-tag job write at once: the platform keeps one
+        # "y2-dlp" hold, so the first to close must not release it for the other.
+        run = self._runner({"state": "Ready", "writable": True})
+        download = self._window(run, renew_every=None)
+        short = self._window(run, seconds=30, renew_every=None)
+        self.assertTrue(download.open()[0])
+        self.assertTrue(short.open()[0])
+        self.assertEqual(self.calls[-1][6], "180")  # never shortens the download's hold
+        short.close()
+        self.assertFalse(any("--release" in c for c in self.calls))
+        self.assertTrue(self.writable)
+        download.close()
+        self.assertIn("--release", self.calls[-1])
+        self.assertEqual(sum("--release" in c for c in self.calls), 1)
+        self.assertEqual(self.sdcard._held, set())
+
     def test_damaged_card_gets_a_clear_error(self) -> None:
         answer = {"state": "Degraded", "writable": False, "failure": "card_has_errors"}
         w = self._window(self._runner(answer, code=1, opens=False))
