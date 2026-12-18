@@ -4774,6 +4774,9 @@ fn albums_use_cover_flow_by_default_and_the_grid_by_setting() {
             "Artists: Bubbles"
         ]
     );
+    // The views made for this player carry their own version; Reborn's own have none.
+    let versions: Vec<_> = rows.iter().map(|r| r.secondary.as_str()).collect();
+    assert_eq!(versions, ["", "v1.1", "v1.2", "v1.2", "", "", "v1.1"]);
     assert_eq!(rows[0].kind, RowKind::Check(true));
     assert_eq!(rows[5].kind, RowKind::Check(true));
     m.navigation.focus = 1;

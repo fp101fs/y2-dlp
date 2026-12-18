@@ -6,7 +6,12 @@ built on (`1.0.0-beta.9.3.70`).
 
 ## Unreleased
 
-- **Neo-Tokyo Jukebox keeps the cover on the record all the way**: the
+- **Our skins are named REBEL and every skin and view shows its version**:
+  REBEL NeoTokyo (1.3) and REBEL Walker (2.0); the Skin picker shows each
+  skin's version beside its name, and Settings › Library › Browsing ›
+  Views the version of Crate (1.1), Wall (1.2), Tunnel (1.2) and Bubbles
+  (1.1).
+- **REBEL NeoTokyo keeps the cover on the record all the way**: the
   stack's top record shows the next song's cover; when a song starts, the
   arm lifts that record, cover and all, and carries it to the turntable,
   where the record under it on the stack shows the song after. Set down,

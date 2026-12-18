@@ -700,9 +700,15 @@ mod tests {
         assert!(network_transfer_leased(
             "Idle remaining_ms=0 min_khz=0\nNetworkTransfer remaining_ms=2870 min_khz=598000\n"
         ));
-        assert!(!network_transfer_leased("NetworkTransfer remaining_ms=0 min_khz=598000\n"));
-        assert!(!network_transfer_leased("Idle remaining_ms=1230 min_khz=0\n"));
-        assert!(!network_transfer_leased("LibraryScan remaining_ms=2000 min_khz=747500\n"));
+        assert!(!network_transfer_leased(
+            "NetworkTransfer remaining_ms=0 min_khz=598000\n"
+        ));
+        assert!(!network_transfer_leased(
+            "Idle remaining_ms=1230 min_khz=0\n"
+        ));
+        assert!(!network_transfer_leased(
+            "LibraryScan remaining_ms=2000 min_khz=747500\n"
+        ));
         assert!(!network_transfer_leased(""));
         assert!(!network_transfer_leased("NetworkTransfer garbage\n"));
     }

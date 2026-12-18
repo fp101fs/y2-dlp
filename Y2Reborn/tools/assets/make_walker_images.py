@@ -4,7 +4,7 @@
 The robot is "Walking robot" by komov (Sketchfab), CC-BY-4.0:
 https://sketchfab.com/3d-models/walking-robot-bcc389f59ac747eeb7bf377c21b24d78
 
-Like Neo-Tokyo Jukebox, everything is seen through ONE camera: a test bay where
+Like REBEL NeoTokyo, everything is seen through ONE camera: a test bay where
 the robot walks on a slat treadmill, the album cover shows on a monitor hung
 from the right wall (Reborn maps the cover onto the monitor's projected corners,
 `"corners"`), and a console in the foreground carries the song's title, the
@@ -695,7 +695,7 @@ def skin_json(robot_box, belt_box, rail_box) -> dict:
                   belt_still="images/belt_still.png", rail="images/rail.png", no_cover="images/no_cover.png")
     return {
         "format": 1,
-        "name": "WALKER // UNIT-07",
+        "name": "REBEL Walker",
         "author": "Claude; robot model \"Walking robot\" by komov (Sketchfab, CC-BY-4.0)",
         "version": "2.0",
         "description": "A real 3D robot walks a treadmill in a lit test bay while the music plays and stands "

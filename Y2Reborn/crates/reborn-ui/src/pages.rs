@@ -720,13 +720,13 @@ fn theme(ui: &Ui, m: &AppModel) -> Page {
             .with_kind(RowKind::Check(m.settings.theme == light)),
     ];
     for skin in &ui.themes {
-        // A skin's swatch says more than its author; only a problem is told.
+        // A skin's swatch says more than its author: its version is told, or a problem.
         // A skin that can't be used stays selectable: Select shows the whole reason (#161).
-        let detail = skin
-            .problem
-            .as_ref()
-            .map(|_| "Can't be used · Select for why".to_owned())
-            .unwrap_or_default();
+        let detail = match &skin.problem {
+            Some(_) => "Can't be used · Select for why".to_owned(),
+            None if skin.version.is_empty() => String::new(),
+            None => format!("v{}", skin.version.trim_start_matches(['v', 'V'])),
+        };
         rows.push(
             row(&skin.name, &format!("theme_set:{}", skin.id), detail)
                 .with_kind(RowKind::Check(m.settings.theme == skin.id)),

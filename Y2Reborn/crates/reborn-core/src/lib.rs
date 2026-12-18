@@ -1099,6 +1099,16 @@ impl AlbumView {
             Self::Grid => "List",
         }
     }
+    /// The view's own version, for the views made for this player (Crate, Wall, Tunnel); Reborn's
+    /// own have none. Raise it with each change to how the view looks or moves.
+    pub fn version(self) -> Option<&'static str> {
+        match self {
+            Self::Crate => Some("1.1"),
+            Self::Wall => Some("1.2"),
+            Self::Tunnel => Some("1.2"),
+            Self::CoverFlow | Self::Grid => None,
+        }
+    }
     pub fn next(self) -> Self {
         let i = Self::ALL.iter().position(|v| *v == self).unwrap_or(0);
         Self::ALL[(i + 1) % Self::ALL.len()]
@@ -1123,6 +1133,13 @@ impl ArtistsView {
         match self {
             Self::List => "List",
             Self::Bubbles => "Bubbles",
+        }
+    }
+    /// The view's own version (Bubbles); the list has none. Raise it with each change to the view.
+    pub fn version(self) -> Option<&'static str> {
+        match self {
+            Self::Bubbles => Some("1.1"),
+            Self::List => None,
         }
     }
     pub fn next(self) -> Self {

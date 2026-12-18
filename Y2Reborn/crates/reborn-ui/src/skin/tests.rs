@@ -698,6 +698,7 @@ fn the_picker_lists_skins_and_selecting_one_asks_for_it() {
                 id: "classic".into(),
                 name: "Classic".into(),
                 author: "Reborn".into(),
+                version: "2.2".into(),
                 ..Default::default()
             },
             SkinInfo {
@@ -734,8 +735,8 @@ fn the_picker_lists_skins_and_selecting_one_asks_for_it() {
     assert_eq!(rows[1].key, "theme_set:reborn-light");
     assert_eq!(rows[1].label, "Reborn Light");
     assert_eq!(rows[1].kind, crate::RowKind::Check(false));
-    // No author line (UI v4): the picker shows each look's swatch instead.
-    assert_eq!(rows[2].secondary, "");
+    // No author line (UI v4): the picker shows each look's swatch, and its version beside it.
+    assert_eq!(rows[2].secondary, "v2.2");
     // A skin that can't be used says so, and Select shows the whole reason (Y2Linux #161).
     assert!(rows[3].enabled && rows[3].secondary.starts_with("Can't be used"));
     m.navigation.focus = 3;
@@ -1268,7 +1269,7 @@ fn the_guides_example_skins_together_use_every_part_of_the_engine() {
     // docs/skins.md teaches with Ember, Poster and Console. Between them they show every element
     // field, text value, condition and fixed value, so a skin maker can see each one at work; a
     // feature added to the engine belongs in one of them too.
-    // The shipped Neo-Tokyo Jukebox shows the record player's parts: grid and once sprite sheets,
+    // The shipped REBEL NeoTokyo shows the record player's parts: grid and once sprite sheets,
     // a tilted cover and the `changing` condition.
     let examples = [
         include_str!("../../../../docs/skin-example/Ember/skin.json"),
@@ -2651,7 +2652,7 @@ fn a_cover_on_a_path_follows_each_new_song_and_the_next_one_waits_under_it() {
     }
 }
 
-/// The picture skins (Neo-Tokyo Jukebox, Walker) load from their real files: every picture
+/// The picture skins (REBEL NeoTokyo, Walker) load from their real files: every picture
 /// fits the atlas, every name is known, and no text is unreadable.
 #[test]
 fn the_new_picture_skins_load_cleanly_from_their_files() {
@@ -2666,6 +2667,10 @@ fn the_new_picture_skins_load_cleanly_from_their_files() {
             files = files.with(name, &std::fs::read(dir.join(name)).unwrap());
         }
         let skin = compile(id, &text, &files).unwrap_or_else(|e| panic!("{id}: {e}"));
+        // Ours are named REBEL and carry their own version.
+        let info = super::describe(id, dir.clone(), Ok(&text));
+        assert!(info.name.starts_with("REBEL "), "{id}: {}", info.name);
+        assert!(!info.version.is_empty(), "{id}");
         assert!(
             !skin.warnings.iter().any(|w| w.contains("newer Reborn")),
             "{id}: {:?}",

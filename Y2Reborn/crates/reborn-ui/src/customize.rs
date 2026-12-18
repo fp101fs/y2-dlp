@@ -148,6 +148,8 @@ struct Choice {
     meaning: &'static str,
     chosen: bool,
     effect: Effect,
+    /// A view's own version, shown beside its name.
+    version: Option<&'static str>,
 }
 
 /// The pickers: the setting's name and its choices.
@@ -158,6 +160,7 @@ fn choices(m: &AppModel, setting: &str) -> Option<(&'static str, Vec<Choice>)> {
         meaning,
         chosen,
         effect,
+        version: None,
     };
     Some(match setting {
         // How Albums and Artists look: one page for both (Browsing holds six rows).
@@ -179,8 +182,9 @@ fn choices(m: &AppModel, setting: &str) -> Option<(&'static str, Vec<Choice>)> {
                     "Albums: Tunnel",
                     "Albums: List",
                 ])
-                .map(|((v, meaning), name)| {
-                    choice(name, meaning, s.album_view == *v, Effect::SetAlbumView(*v))
+                .map(|((v, meaning), name)| Choice {
+                    version: v.version(),
+                    ..choice(name, meaning, s.album_view == *v, Effect::SetAlbumView(*v))
                 })
                 .collect();
             all.extend(
@@ -192,8 +196,9 @@ fn choices(m: &AppModel, setting: &str) -> Option<(&'static str, Vec<Choice>)> {
                         "Each artist floats up in a bubble with a cover inside; Select pops it.",
                     ),
                 ]
-                .map(|(v, name, meaning)| {
-                    choice(
+                .map(|(v, name, meaning)| Choice {
+                    version: v.version(),
+                    ..choice(
                         name,
                         meaning,
                         s.artists_view == v,
@@ -287,7 +292,9 @@ fn picker(m: &AppModel, setting: &str) -> Page {
         all.iter()
             .enumerate()
             .map(|(i, c)| {
-                row(c.name, &format!("{SET}{setting}:{i}"), "").with_kind(RowKind::Check(c.chosen))
+                let version = c.version.map(|v| format!("v{v}")).unwrap_or_default();
+                row(c.name, &format!("{SET}{setting}:{i}"), version)
+                    .with_kind(RowKind::Check(c.chosen))
             })
             .collect(),
     );

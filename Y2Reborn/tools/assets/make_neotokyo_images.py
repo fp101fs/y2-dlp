@@ -1519,9 +1519,9 @@ def layout(vbox, abox, fbox):
 
     skin = {
         "format": 1,
-        "name": "Neo-Tokyo Jukebox",
+        "name": "REBEL NeoTokyo",
         "author": "y2-dlp",
-        "version": "1.0",
+        "version": "1.3",
         "description": "A robotic jukebox room in neon Neo-Tokyo: the arm sets each new record on the turntable.",
         "cover_shape": "rounded",
         "change_ms": round(let_go / CHANGE_FPS * 1000),
