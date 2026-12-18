@@ -31,12 +31,52 @@ class FakePost:
         return json.dumps({"choices": [{"message": {"role": "assistant", "content": self.reply}}]}).encode()
 
 
-def http_error(code: int, body: dict[str, Any] | None = None) -> urllib.error.HTTPError:
+def http_error(code: int, body: dict[str, Any] | None = None, headers: dict[str, str] | None = None) -> urllib.error.HTTPError:
     raw = io.BytesIO(json.dumps(body or {}).encode())
-    return urllib.error.HTTPError("http://x", code, "err", {}, raw)  # type: ignore[arg-type]
+    return urllib.error.HTTPError("http://x", code, "err", headers or {}, raw)  # type: ignore[arg-type]
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 100.0
+
+    def __call__(self) -> float:
+        return self.now
 
 
 class ClientTests(unittest.TestCase):
+    def setUp(self) -> None:
+        ai._cooldowns.clear()
+
+    def tearDown(self) -> None:
+        ai._cooldowns.clear()
+
+    def test_rate_limit_waits_retry_after_without_asking_again(self) -> None:
+        clock = Clock()
+        limited = FakePost(error=http_error(429, headers={"Retry-After": "20"}))
+        with self.assertRaisesRegex(ai.RateLimited, "20 s"):
+            ai.Client(post=limited, clock=clock).ask("hi")
+        fine = FakePost("ok")
+        clock.now += 5
+        with self.assertRaisesRegex(ai.RateLimited, "15 s"):
+            ai.Client(post=fine, clock=clock).ask("hi")
+        self.assertEqual(fine.calls, [])  # the endpoint was not asked
+        other = ai.Client("https://other.example/v1", post=fine, clock=clock).ask("hi")
+        self.assertEqual(other, "ok")  # another endpoint is not held back
+        clock.now += 16
+        self.assertEqual(ai.Client(post=fine, clock=clock).ask("hi"), "ok")
+
+    def test_rate_limit_said_in_body_and_default_cooldown(self) -> None:
+        post = FakePost(error=http_error(400, {"error": {"message": "Free tier rate limit exceeded"}}))
+        with self.assertRaises(ai.RateLimited) as caught:
+            ai.Client(post=post, clock=Clock()).ask("hi")
+        self.assertEqual(caught.exception.wait, ai.COOLDOWN)
+
+    def test_timeout_is_its_own_error(self) -> None:
+        for err in (TimeoutError("timed out"), urllib.error.URLError(TimeoutError("timed out"))):
+            with self.assertRaisesRegex(ai.TimedOut, "30 s"):
+                ai.Client(post=FakePost(error=err)).ask("hi")
+        self.assertEqual(ai.TIMEOUT, 30.0)
     def test_posts_openai_chat_to_default_gateway(self) -> None:
         post = FakePost("Hello!")
         reply = ai.Client(post=post).ask("hi", system="be brief")
@@ -64,6 +104,7 @@ class ClientTests(unittest.TestCase):
     def test_errors_are_short_and_typed(self) -> None:
         with self.assertRaises(ai.RateLimited):
             ai.Client(post=FakePost(error=http_error(429))).ask("hi")
+        ai._cooldowns.clear()  # the 429 holds the endpoint back; the next cases need it asked
         with self.assertRaisesRegex(ai.AiError, "HTTP 500: boom"):
             ai.Client(post=FakePost(error=http_error(500, {"error": {"message": "boom"}}))).ask("hi")
         with self.assertRaisesRegex(ai.AiError, "Wi-Fi"):

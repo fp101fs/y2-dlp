@@ -10,13 +10,18 @@ account); the endpoint and model are settings (config.json, the Chat tab).
     text = client.ask("Which genre is this artist?", system="Answer in one word.")
     tags = client.ask_json("Fix these tags: ...")    # a dict or list
 
-Every failure is an AiError (RateLimited for HTTP 429); the message is
-short enough to show on the page."""
+Every failure is an AiError, short enough to show on the page: TimedOut
+after TIMEOUT seconds, RateLimited for HTTP 429 or a "rate limit" error.
+After a rate limit, calls to that endpoint fail at once, without asking
+it, until its Retry-After (or COOLDOWN seconds) has passed."""
 
 from __future__ import annotations
 
 import json
 import re
+import socket
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -27,7 +32,11 @@ from . import __version__
 DEFAULT_ENDPOINT = "https://api.kilo.ai/api/gateway"
 DEFAULT_MODEL = "kilo-auto/free"
 USER_AGENT = f"y2-dlp/{__version__}"
-TIMEOUT = 90.0
+# Kilo's free models answer in under ~10 s; a hung call gives up well before
+# the page's own 45 s wait.
+TIMEOUT = 30.0
+COOLDOWN = 60.0
+MAX_COOLDOWN = 600.0
 ROLES = ("system", "user", "assistant")
 # A chat from the page is cut to its last turns, each to a sane size.
 MAX_MESSAGES = 40
@@ -39,7 +48,36 @@ class AiError(Exception):
 
 
 class RateLimited(AiError):
+    def __init__(self, wait: float) -> None:
+        self.wait = wait
+        super().__init__(f"The AI is busy (rate limited); try again in {_say_wait(wait)}")
+
+
+class TimedOut(AiError):
     pass
+
+
+def _say_wait(seconds: float) -> str:
+    s = max(1, round(seconds))
+    return f"{s} s" if s < 90 else f"{round(s / 60)} min"
+
+
+# endpoint -> time.monotonic() when it may be asked again; shared by every Client.
+_cooldowns: dict[str, float] = {}
+_cooldowns_lock = threading.Lock()
+
+
+def _retry_after(exc: urllib.error.HTTPError) -> float:
+    try:
+        wait = float((exc.headers or {}).get("Retry-After") or COOLDOWN)
+    except (TypeError, ValueError):
+        wait = COOLDOWN
+    return min(max(wait, 1.0), MAX_COOLDOWN)
+
+
+def _is_timeout(exc: BaseException) -> bool:
+    reason = getattr(exc, "reason", exc)
+    return isinstance(reason, (TimeoutError, socket.timeout)) or "timed out" in str(reason).lower()
 
 
 def check_endpoint(url: str) -> str:
@@ -86,12 +124,14 @@ class Client:
         api_key: str = "",
         timeout: float = TIMEOUT,
         post: Callable[[str, dict[str, Any], dict[str, str], float], bytes] = _post,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.endpoint = check_endpoint(endpoint)
         self.model = check_model(model)
         self.api_key = api_key
         self.timeout = timeout
         self._post = post
+        self._clock = clock
 
     @classmethod
     def from_config(cls, cfg: Any, **kw: Any) -> "Client":
@@ -106,16 +146,28 @@ class Client:
         headers = {"Content-Type": "application/json", "Accept": "application/json", "User-Agent": USER_AGENT}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
+        now = self._clock()
+        with _cooldowns_lock:
+            until = _cooldowns.get(self.endpoint, 0.0)
+        if until > now:
+            raise RateLimited(until - now)
         try:
             raw = self._post(self.endpoint + "/chat/completions", payload, headers, self.timeout)
         except urllib.error.HTTPError as exc:
             detail = _error_text(exc)
-            if exc.code == 429:
-                raise RateLimited("The AI is busy (too many requests); try again in a minute") from exc
+            if exc.code == 429 or "rate limit" in detail.lower():
+                wait = _retry_after(exc)
+                with _cooldowns_lock:
+                    _cooldowns[self.endpoint] = self._clock() + wait
+                raise RateLimited(wait) from exc
             raise AiError(f"The AI answered HTTP {exc.code}" + (f": {detail}" if detail else "")) from exc
         except (urllib.error.URLError, OSError, ValueError) as exc:
+            if _is_timeout(exc):
+                raise TimedOut(f"The AI did not answer in {round(self.timeout)} s; try again") from exc
             reason = str(getattr(exc, "reason", exc)) or type(exc).__name__
             raise AiError(f"Could not reach the AI ({reason}); is Wi-Fi on?") from exc
+        with _cooldowns_lock:
+            _cooldowns.pop(self.endpoint, None)
         return _reply_text(raw)
 
     def ask(self, prompt: str, system: str | None = None, temperature: float | None = None) -> str:

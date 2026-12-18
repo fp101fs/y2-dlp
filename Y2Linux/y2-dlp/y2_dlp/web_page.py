@@ -692,7 +692,7 @@ async function sendChat() {
   chat.push({role: "user", content: text}); $("chatIn").value = "";
   $("chatSend").disabled = true; $("chatSend").textContent = "...";
   paintChat();
-  const r = await safeApi("/api/chat", {messages: chat}, 120000);
+  const r = await safeApi("/api/chat", {messages: chat}, 45000);
   $("chatSend").disabled = false; $("chatSend").textContent = "Send";
   if (r.ok) { chat.push({role: "assistant", content: r.reply}); paintChat(); }
   else { chat.pop(); $("chatIn").value = text; paintChat(r.error || "No answer"); }
