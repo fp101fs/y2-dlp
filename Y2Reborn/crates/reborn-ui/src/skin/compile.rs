@@ -2,8 +2,8 @@
 //! through `Files`, so the caller owns reading, path containment and decoding.
 use super::{
     atlas, screen_flag, Align, ArtSource, Band, Bx, Case, Cond, El, Files, FillMode, FontRef,
-    Frames, IconRef, IndicatorLook, Level, ListSource, NativePart, Node, Paint, Palette, Scroll,
-    Seg, Skin, Sliced, Turn, FLAGS, FONT_FILE_MAX, FORMAT, LAYOUTS, MANIFEST, MAX_ELEMENTS,
+    Frames, IconRef, IndicatorLook, Level, ListSource, NativePart, Node, Paint, Palette, Path,
+    Scroll, Seg, Skin, Sliced, Turn, FLAGS, FONT_FILE_MAX, FORMAT, LAYOUTS, MANIFEST, MAX_ELEMENTS,
     MAX_FONTS, MAX_PICTURES, PICTURE_MAX, TOKENS, VARS,
 };
 use crate::{canvas::Icon, text::Face};
@@ -139,6 +139,8 @@ struct Spec {
     then: Option<Vec<String>>,
     tilt: Option<f32>,
     corners: Option<[[f32; 2]; 4]>,
+    path: Option<Vec<Option<[[f32; 2]; 4]>>>,
+    spin_from: Option<f32>,
     /// Fields this Reborn does not know (warned about, then left out).
     #[serde(flatten)]
     unknown: BTreeMap<String, serde::de::IgnoredAny>,
@@ -210,7 +212,9 @@ impl Spec {
             fill_mode,
             once,
             tilt,
-            corners
+            corners,
+            path,
+            spin_from
         )
     }
 }
@@ -222,6 +226,7 @@ pub(super) fn fields(kind: &str) -> Option<&'static [&'static str]> {
         "gradient" => &["x", "y", "w", "h", "top", "bottom"],
         "image" => &[
             "x", "y", "w", "h", "image", "slice", "tint", "frames", "fps", "rows", "once", "then",
+            "corners", "path",
         ],
         "text" => &[
             "x",
@@ -257,7 +262,18 @@ pub(super) fn fields(kind: &str) -> Option<&'static [&'static str]> {
             "fill_mode",
         ],
         "art" => &[
-            "x", "y", "size", "source", "radius", "spin", "pan", "tilt", "corners",
+            "x",
+            "y",
+            "size",
+            "source",
+            "radius",
+            "spin",
+            "spin_from",
+            "pan",
+            "tilt",
+            "corners",
+            "path",
+            "fps",
         ],
         "list" => &[
             "x",
@@ -276,6 +292,55 @@ pub(super) fn fields(kind: &str) -> Option<&'static [&'static str]> {
         "indicators" => &["x", "y", "size", "gap", "color", "dim", "charge"],
         _ => return None,
     })
+}
+
+/// Four `[x, y]` points on the screen (or near it), for `corners` and each step of `path`.
+fn quad_ok(q: &[[f32; 2]; 4]) -> bool {
+    q.iter()
+        .flatten()
+        .all(|v| v.is_finite() && v.abs() <= 2000.)
+}
+
+fn corners(q: Option<[[f32; 2]; 4]>, at: &str) -> Result<Option<[[f32; 2]; 4]>, String> {
+    match q {
+        Some(q) if !quad_ok(&q) => Err(format!(
+            "{at}: \"corners\" are four [x, y] points on the screen"
+        )),
+        q => Ok(q),
+    }
+}
+
+/// `path` (with `fps`): one step per frame, played from each new song; not with `corners`.
+fn path(e: &Spec, at: &str) -> Result<Option<Path>, String> {
+    let Some(steps) = &e.path else {
+        return Ok(None);
+    };
+    if e.corners.is_some() {
+        return Err(format!("{at}: \"corners\" or \"path\", not both"));
+    }
+    if !(2..=MAX_PATH).contains(&steps.len()) {
+        return Err(format!("{at}: \"path\" is 2 to {MAX_PATH} steps"));
+    }
+    if !steps.iter().flatten().all(quad_ok) {
+        return Err(format!(
+            "{at}: each step of \"path\" is null or four [x, y] points on the screen"
+        ));
+    }
+    let fps = e.fps.unwrap_or(8.);
+    if !(0.5..=MAX_FPS).contains(&fps) {
+        return Err(format!("{at}: \"fps\" is 0.5 to {MAX_FPS}"));
+    }
+    let count = steps.len() as u16;
+    Ok(Some(Path {
+        frames: Frames {
+            count,
+            per_sheet: count,
+            fps,
+            columns: count,
+            once: true,
+        },
+        at: steps.clone(),
+    }))
 }
 
 /// Parse `#RRGGBB` / `#RRGGBBAA`.
@@ -619,8 +684,8 @@ impl Compiler<'_> {
                     None if e.then.is_some() => {
                         return Err(format!("{at}: \"then\" needs \"frames\""))
                     }
-                    None if e.fps.is_some() => {
-                        return Err(format!("{at}: \"fps\" needs \"frames\""))
+                    None if e.fps.is_some() && e.path.is_none() => {
+                        return Err(format!("{at}: \"fps\" needs \"frames\" or \"path\""))
                     }
                     None if e.rows.is_some() => {
                         return Err(format!("{at}: \"rows\" needs \"frames\""))
@@ -663,6 +728,11 @@ impl Compiler<'_> {
                         if e.slice.is_some() {
                             return Err(format!("{at}: a sprite sheet cannot be sliced"));
                         }
+                        if e.corners.is_some() || e.path.is_some() {
+                            return Err(format!(
+                                "{at}: a sprite sheet has no \"corners\" or \"path\""
+                            ));
+                        }
                         let fps = num(e.fps, "fps", Some(8.))?;
                         if !(0.5..=MAX_FPS).contains(&fps) {
                             return Err(format!("{at}: \"fps\" is 0.5 to {MAX_FPS}"));
@@ -703,6 +773,8 @@ impl Compiler<'_> {
                     },
                     frames,
                     more,
+                    corners: corners(e.corners, &at)?,
+                    path: path(e, &at)?,
                 }
             }
             "text" => {
@@ -851,26 +923,24 @@ impl Compiler<'_> {
                         }
                         "row" if row => ArtSource::Row,
                         "row" => return Err(format!("{at}: source \"row\" is only for list rows")),
+                        "next" if !row => ArtSource::Next,
+                        "next" => {
+                            return Err(format!("{at}: source \"next\" is not for list rows"))
+                        }
                         other => {
                             return Err(format!(
-                                "{at}: source \"{other}\" is current, focused or row"
+                                "{at}: source \"{other}\" is current, next, focused or row"
                             ))
                         }
                     },
                     pan: e.pan.unwrap_or(false),
-                    corners: match e.corners {
-                        None => None,
-                        Some(q)
-                            if q.iter()
-                                .flatten()
-                                .all(|v| v.is_finite() && v.abs() <= 2000.) =>
-                        {
-                            Some(q)
-                        }
+                    corners: corners(e.corners, &at)?,
+                    path: path(e, &at)?,
+                    spin_from: match e.spin_from {
+                        None => 0.,
+                        Some(ms) if ms.is_finite() && (0. ..=60_000.).contains(&ms) => ms,
                         Some(_) => {
-                            return Err(format!(
-                                "{at}: \"corners\" are four [x, y] points on the screen"
-                            ))
+                            return Err(format!("{at}: \"spin_from\" is 0 to 60000 milliseconds"))
                         }
                     },
                     tilt: match e.tilt {
@@ -1045,6 +1115,8 @@ impl Compiler<'_> {
 pub(super) const MAX_FPS: f32 = 15.;
 /// Sheets an animation may continue in (`then`) after its first.
 pub(super) const MAX_THEN: usize = 15;
+/// Steps a `path` may have: as many frames as a sheet and all its `then` sheets.
+pub(super) const MAX_PATH: usize = 64 * (1 + MAX_THEN);
 
 /// Where an element turns when the skin names no `origin`: its middle; a group or part about its
 /// corner (it has no size of its own).

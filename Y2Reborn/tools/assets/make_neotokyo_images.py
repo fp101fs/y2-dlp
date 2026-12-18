@@ -615,7 +615,7 @@ def draw_stack(cv):
     # grooves catching the light on the top record
     for r in np.arange(LABEL_R * 0.6, REC_R - 3, 4):
         cv.paint(flat_ring_mask(cv, r, r + 0.6, STACK_TOP + 0.3, c=(cx, cy)), (0.2, 0.2, 0.25), 0.35)
-    capsule(cv, (cx, cy, STACK_TOP), (cx, cy, STACK_TOP + 14), 2.5, (0.7, 0.72, 0.8))
+    # (no spindle: the top record shows the next song's cover, drawn live over it)
     for (x, y) in posts[2:]:
         capsule(cv, (x, y, 0), (x, y, STACK_TOP + 22), 4, (0.22, 0.22, 0.27))
         tube = line3(cv, (x, y + 4.5, 6), (x, y + 4.5, STACK_TOP + 18), 1.4)
@@ -917,40 +917,18 @@ def ik(target):
     return s, elbow, wrist
 
 
-def record_disc(cv, centre, normal, alpha=1.0):
-    """The plain black record the arm carries, at `centre` facing
-    `normal` (world)."""
-    n = np.asarray(normal, float); n /= np.linalg.norm(n)
-    u = np.cross(n, (0, 0, 1) if abs(n[2]) < 0.9 else (1, 0, 0)); u /= np.linalg.norm(u)
-    v = np.cross(n, u)
-    m = disc_mask(cv, centre, u, v, REC_R, 160)
-    cv.paint(m, (0.03, 0.03, 0.035), alpha)
-    for r in np.arange(LABEL_R * 0.55 + 2, REC_R - 2, 3.0):
-        rm = cv.poly_mask([proj(p) for p in ring3(centre, u, v, r + 0.6, 128)])
-        ImageDraw.Draw(rm).polygon([cv.xy(proj(p)) for p in ring3(centre, u, v, r, 128)], fill=0)
-        cv.paint(rm, (0.12, 0.12, 0.15), 0.4 * alpha)
-    lab = disc_mask(cv, centre, u, v, LABEL_R * 0.55, 96)
-    cv.paint(lab, (0.08, 0.06, 0.08), alpha)
-    rim = cv.poly_mask([proj(p) for p in ring3(centre, u, v, REC_R, 160)])
-    ImageDraw.Draw(rim).polygon([cv.xy(proj(p)) for p in ring3(centre, u, v, REC_R - 1.5, 160)], fill=0)
-    cv.paint(rim, (0.5, 0.5, 0.6), 0.8 * alpha)
-    cv.add(blur(rim, 1.5), CYAN, 0.2 * alpha)
-    # sheen
-    sh = disc_mask(cv, centre + 0.4 * REC_R * (u - v) / 1.4, u, v, REC_R * 0.35, 48)
-    sh = Image.fromarray(np.minimum(np.asarray(blur(sh, 6)), np.asarray(m)))
-    cv.add(sh, (0.6, 0.7, 0.9), 0.15 * alpha)
-
-
-def arm_pose(cv, target, grip_open, record=None, rec_on_platter=False, tone=None):
-    """One frame of the change, bottom up: the record on the platter, the tonearm (`tone` =
-    (swing, lift), swung off the record), the record in the gripper (its centre, held by the
-    rim nearest the arm, so the arm never reaches over or through it), then the arm."""
-    if rec_on_platter:
-        record_disc(cv, (0, 0, 0), (0, 0, 1))
+def arm_pose(cv, target, grip_open, record=None, tone=None):
+    """One frame of the change, bottom up: the tonearm (`tone` = (swing, lift), swung off the
+    record), then the arm. The records are not in the frame: Reborn draws them live, each with
+    its cover, under the frame (skin.json's paths). So the frame is clear where the carried
+    record (its centre, held by the rim nearest the arm) lies over the tonearm."""
     if tone is not None:
         draw_tonearm(cv, *tone)
     if record is not None:
-        record_disc(cv, record, (0, 0, 1))
+        keep = 1 - np.asarray(disc_mask(cv, record, (1, 0, 0), (0, 1, 0), REC_R + 0.5, 160),
+                              np.float32) / 255
+        cv.c *= keep[..., None]
+        cv.a *= keep
     s, e, w = ik(target)
     base = (0.2, 0.2, 0.24)
     # turret on the pedestal
@@ -1049,11 +1027,11 @@ def render_arm_sheets():
     bw, bh = ARM_BOX[2] - ARM_BOX[0], ARM_BOX[3] - ARM_BOX[1]
     per = 12
     sheets = []
-    for i, (target, grip, record, on, tone) in enumerate(arm_frames()):
+    for i, (target, grip, record, _on, tone) in enumerate(arm_frames()):
         if i % per == 0:
             sheets.append(Image.new("RGBA", (ARM_FW * 4, ARM_FH * 3), (0, 0, 0, 0)))
         cv = Canvas(bw, bh, ARM_BOX[0], ARM_BOX[1])
-        arm_pose(cv, target, grip, record, on, tone)
+        arm_pose(cv, target, grip, record, tone)
         im = cv.image().resize((ARM_FW, ARM_FH), Image.LANCZOS)
         j = i % per
         sheets[-1].paste(im, ((j % 4) * ARM_FW, (j // 4) * ARM_FH))
@@ -1340,11 +1318,93 @@ def speaker_glow(size):
     return cv
 
 
+# ---------------------------------------------------------------- live records
+FACE_R = REC_R + 3          # the record_face picture's square reaches this far from the centre
+FACE_PX = 168               # ... drawn this many pixels wide
+
+
+def record_face():
+    """The vinyl ring around a cover, seen straight down: Reborn lays it onto the stack's top
+    record and the record the arm carries (`corners`, `path`), over their covers. Opaque from
+    the cover's edge to the rim, so the rounded cover's square corners vanish under it."""
+    n = FACE_PX * SS
+    k = 2 * FACE_R / n                       # world units a supersampled pixel
+    ys, xs = (np.mgrid[0:n, 0:n].astype(np.float32) + 0.5) * k - FACE_R
+    r = np.hypot(xs, ys)
+
+    def band(r0, r1, soft=0.6):
+        return np.clip((r - r0) / soft + 0.5, 0, 1) * np.clip((r1 - r) / soft + 0.5, 0, 1)
+
+    vinyl = band(LABEL_R - 0.6, REC_R)
+    c = np.zeros((n, n, 3), np.float32) + np.array(BG, np.float32) / 255
+    a = vinyl.copy()
+
+    def paint(m, col, al):
+        nonlocal c
+        m = m * al
+        c = c * (1 - m[..., None]) + np.asarray(col, np.float32) * m[..., None]
+
+    for g in np.arange(LABEL_R + 1.5, REC_R - 2.5, 1.05):
+        paint(band(g, g + 0.45, 0.35), (0.16, 0.16, 0.19), 0.35)
+    for g in (LABEL_R + 9, LABEL_R + 15, LABEL_R + 22):
+        paint(band(g, g + 1.0, 0.4), (0.0, 0.0, 0.0), 0.7)
+    paint(band(LABEL_R, LABEL_R + 1.5, 0.4), (0.02, 0.02, 0.02), 0.9)
+    # the light on the ring, from the room's side (as vinyl_top's sheen, softer)
+    ang = np.arctan2(ys, xs)
+    ring = band(LABEL_R + 1, REC_R - 1)
+    for a0, col, kk in ((-2.3, (0.75, 0.85, 1.0), 0.4), (0.85, (1.0, 0.45, 0.9), 0.3)):
+        w = np.exp(-((np.angle(np.exp(1j * (ang - a0)))) / 0.25) ** 2)
+        c = c + np.asarray(col, np.float32) * (ring * w * kk)[..., None]
+    paint(band(REC_R - 1.2, REC_R, 0.4), (0.45, 0.47, 0.55), 0.8)
+    # a faint cyan glow just outside the rim
+    glow = np.exp(-np.maximum(r - REC_R, 0) / 1.2) * (r > REC_R)
+    c = c * a[..., None] + CYAN * (glow * 0.35)[..., None]     # premultiplied
+    a = np.clip(a + glow * 0.3, 0, 1)
+    rgb = np.where(a[..., None] > 1e-3, c / np.maximum(a[..., None], 1e-3), 0)
+    big = Image.fromarray((np.dstack([np.clip(rgb, 0, 1) * a[..., None], a]) * 255 + 0.5).astype(np.uint8), "RGBA")
+    small = np.asarray(big.resize((FACE_PX, FACE_PX), Image.LANCZOS)).astype(np.float32)
+    al = small[..., 3:4] / 255
+    out = np.dstack([np.where(al > 0.002, small[..., :3] / np.maximum(al, 1e-3), 0), small[..., 3]])
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), "RGBA")
+
+
+def flat_corners(centre, half):
+    """The screen corners (top-left, top-right, bottom-right, bottom-left) of a square `half`
+    from `centre` lying flat (world): what Reborn's `corners` and `path` take. A flat square in
+    a pinhole camera is exactly the projective map Reborn draws it with."""
+    cx, cy, z = centre
+    pts = [(cx - half, cy - half, z), (cx + half, cy - half, z),
+           (cx + half, cy + half, z), (cx - half, cy + half, z)]
+    return [[round(v, 1) for v in proj(p)] for p in pts]
+
+
+ON_STACK = (float(STACK[0]), float(STACK[1]), STACK_TOP)
+
+
+def record_paths():
+    """Frame by frame (as the arm's sheets): where the new song's record lies, on the stack until
+    the arm lifts it, then in the gripper until it lets go on the platter (None after: the
+    turntable's own record shows), and whether the record under it shows on the stack (from the
+    lift on: the next song's)."""
+    carried, under = [], []
+    lifted = False
+    for _target, _grip, record, on, _tone in arm_frames():
+        lifted = lifted or record is not None
+        if record is not None:
+            carried.append(tuple(float(v) for v in record))
+        elif on or lifted:
+            carried.append(None)
+        else:
+            carried.append(ON_STACK)
+        under.append(lifted)
+    return carried, under
+
+
 # =====================================================================
 #  skin.json: every position comes from the same camera as the pictures
 # =====================================================================
-CHANGE_FPS = 15           # the arm: 36 frames at 15 fps in three sheets; the real
-ARM_FRAMES = 36           # record and tonearm show from its last frame on
+CHANGE_FPS = 15           # the arm: 36 frames at 15 fps in three sheets; the turntable's
+ARM_FRAMES = 36           # record shows from the arm's letting go, its tonearm from the last frame
 
 
 def layout(vbox, abox, fbox):
@@ -1376,13 +1436,28 @@ def layout(vbox, abox, fbox):
         top, bot = proj(jb_front(x, 82)), proj(jb_front(x, 42))
         E.append(dict(type="bar", x=round(top[0] - 3), y=round(top[1]), w=6, h=round(bot[1] - top[1]),
                       value=value, vertical=True, fill_image=led, fill_mode="tile", **{"if": "playing"}))
-    # the record: vinyl under the cover, the cover laid flat and spinning, grooves and spindle over it
+    # The records, live, each with its song's cover. The stack's top record is the next song's
+    # (from when the arm lifts the one on it); the arm carries the new song's record from the
+    # stack to the turntable, where it lies and spins from the frame it is let go.
+    carried, under = record_paths()
+    art = lambda **k: dict(type="art", x=ART_X, y=ART_Y, size=ART, radius=ART // 2, **k)
+    face = lambda **k: dict(type="image", x=0, y=0, w=FACE_PX, h=FACE_PX, image="record_face", **k)
+    stack_art, stack_face = flat_corners(ON_STACK, LABEL_R), flat_corners(ON_STACK, FACE_R)
+    E.append(art(source="next", path=[stack_art if u else None for u in under], fps=CHANGE_FPS))
+    E.append(face(corners=stack_face))
+    # the turntable: vinyl under the cover, the cover laid flat and spinning, grooves and spindle over it
+    let_go = next(i for i, p in enumerate(carried) if p is None and i > 0)
     E.append(img("vinyl_base", vbox, **{"if": "!changing"}))
-    E.append(dict(type="art", x=ART_X, y=ART_Y, size=ART, source="current", radius=ART // 2, spin=33.333,
-                  tilt=60, **{"if": "!changing"}))
+    E.append(art(source="current", spin=33.333, spin_from=round(let_go / CHANGE_FPS * 1000), tilt=60,
+                 **{"if": "!changing"}))
     E.append(img("vinyl_top", vbox, **{"if": "!changing"}))
     # the tonearm (while the record changes, the arm's frames swing it off the platter and back)
-    E.append(img("tonearm", abox, **{"if": "!changing"}))
+    tone = [[abox[0], abox[1]], [abox[2], abox[1]], [abox[2], abox[3]], [abox[0], abox[3]]]
+    E.append(img("tonearm", abox, path=[None] * (ARM_FRAMES - 1) + [tone], fps=CHANGE_FPS))
+    # the new song's record, on the stack and in the gripper
+    E.append(art(source="current", path=[flat_corners(p, LABEL_R) if p else None for p in carried],
+                 fps=CHANGE_FPS))
+    E.append(face(path=[flat_corners(p, FACE_R) if p else None for p in carried], fps=CHANGE_FPS))
     # the turntable's VU meter
     a, b = proj((-118, 62, PLINTH["z1"])), proj((-62, 74, PLINTH["z1"]))
     E.append(dict(type="bar", x=round(a[0]), y=round(a[1]), w=round(b[0] - a[0]), h=max(4, round(b[1] - a[1])),
@@ -1449,7 +1524,7 @@ def layout(vbox, abox, fbox):
         "version": "1.0",
         "description": "A robotic jukebox room in neon Neo-Tokyo: the arm sets each new record on the turntable.",
         "cover_shape": "rounded",
-        "change_ms": round((ARM_FRAMES - 1) / CHANGE_FPS * 1000),
+        "change_ms": round(let_go / CHANGE_FPS * 1000),
         "palette": {"bg": "#%02X%02X%02X" % BG, "text": "#EAF6FF", "muted": "#A9B8CC", "dim": "#6F7E92",
                     "accent": "#00E5FF", "track": "#1A2230"},
         "colors": {"magenta": "#FF2BD6", "amber": "#FFB300", "hud": "#06070CDB"},
@@ -1457,9 +1532,14 @@ def layout(vbox, abox, fbox):
         "screens": {"now_playing": E, "scrub": scrub, "volume": volume, "keyboard": keyboard},
     }
     path = os.path.join(OUT, "..", "skin.json")
+    import re
+    text = json.dumps(skin, indent=2, ensure_ascii=False)
+    # points on one line, a path's steps one a line
+    text = re.sub(r"\[\s+(-?[\d.]+),\s+(-?[\d.]+)\s+\]", r"[\1, \2]", text)
+    text = re.sub(r"\[\s+(\[[^\[\]]*\]),\s+(\[[^\[\]]*\]),\s+(\[[^\[\]]*\]),\s+(\[[^\[\]]*\])\s+\]",
+                  r"[\1, \2, \3, \4]", text)
     with open(path, "w") as f:
-        json.dump(skin, f, indent=2, ensure_ascii=False)
-        f.write("\n")
+        f.write(text + "\n")
     print("  wrote", os.path.abspath(path), len(E), "elements")
 
 
@@ -1489,6 +1569,7 @@ def main():
     save(rail(448, 6, True), "rail_fill.png")
     save(speaker_glow(40), "speaker_glow.png")
     save(no_cover(), "no_cover.png")
+    save(record_face(), "record_face.png")
     total = sum(w * h for _, w, h, _ in PICTURES)
     for name, w, h, sheet in PICTURES:
         print("  %-18s %3d x %3d  %s" % (name, w, h, sheet or ""))

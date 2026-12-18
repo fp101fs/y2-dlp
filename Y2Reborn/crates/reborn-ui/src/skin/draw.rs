@@ -3,8 +3,8 @@
 use super::{
     atlas::{Font, Glyph},
     Align, ArtSource, Band, Bx, Case, El, FillMode, Flag, FontRef, Frames, IconRef, IndicatorLook,
-    Level, ListSource, NativePart, Node, Paint, Palette, Scroll, Seg, Skin, Sliced, Turn, Var,
-    LAYOUTS,
+    Level, ListSource, NativePart, Node, Paint, Palette, Path, Scroll, Seg, Skin, Sliced, Turn,
+    Var, LAYOUTS,
 };
 use crate::{
     canvas::{Canvas, Icon, Moving},
@@ -245,6 +245,26 @@ impl Scene<'_> {
         focus?;
         let i = items.first()?.art?;
         self.tracks.get(i).map(|t| (i, t))
+    }
+
+    /// The cover of the song that plays after this one (`source: "next"`): the next in the queue,
+    /// the first again when the queue repeats; none when a song repeats or nothing follows. A song
+    /// outside the library has no thumbnail: it shows as a song without a cover.
+    fn next_cover(&self) -> Option<Option<(usize, &Track)>> {
+        let m = self.m;
+        if m.settings.repeat == RepeatMode::Track || m.current().is_none_or(Track::is_radio) {
+            return None;
+        }
+        let next = match m.queue.get(m.queue_position + 1) {
+            Some(t) => t,
+            None if m.settings.repeat == RepeatMode::All && m.queue.len() > 1 => m.queue.first()?,
+            None => return None,
+        };
+        let index = self
+            .tracks
+            .iter()
+            .position(|t| t.id == next.id && t.source_id == next.source_id);
+        Some(index.map(|i| (i, &self.tracks[i])))
     }
 
     fn empty_copy(&self) -> (&'static str, &'static str, Option<&'static str>) {
@@ -833,7 +853,8 @@ fn nodes(c: &mut Canvas, s: &Scene, list: &[Node], ox: f32, oy: f32, row: Option
 /// their edge texels with the empty ones beside them, and the cover's border showed through as a
 /// faint square (test build 312): solid strips in the background cover its edges, short of the four
 /// points where the circle meets them (masks read one texel in made the circle an octagon, 314).
-fn spin_art(c: &mut Canvas, s: &Scene, start: usize, b: Bx, rpm: f32, radius: f32) {
+fn spin_art(c: &mut Canvas, s: &Scene, start: usize, b: Bx, spin: (f32, f32), radius: f32) {
+    let (rpm, from_ms) = spin;
     if s.m.current().is_none_or(Track::is_radio) {
         return;
     }
@@ -841,7 +862,9 @@ fn spin_art(c: &mut Canvas, s: &Scene, start: usize, b: Bx, rpm: f32, radius: f3
         s.m.playback,
         PlaybackState::Playing | PlaybackState::Buffering
     );
-    let seconds = spin_position_ms(s.ui, s.m.position_ms, playing) / 1000.;
+    // Before `spin_from` the record is still being set down: it waits, square.
+    let ms = spin_position_ms(s.ui, s.m.position_ms, playing) - f64::from(from_ms);
+    let seconds = ms.max(0.) / 1000.;
     let turns = f64::from(rpm) / 60. * seconds;
     let angle = (turns.fract() * std::f64::consts::TAU) as f32;
     let t = Turn {
@@ -995,6 +1018,21 @@ fn next_frame_in(t: f32, fps: f32) -> std::time::Duration {
     }
     let next = ((t * fps).floor() + 1.) / fps;
     std::time::Duration::from_secs_f32((next - t).max(0.004))
+}
+
+/// Where an element goes now: with a `path`, the step for the frame the song's change is at (its
+/// last between songs), `None` on a step where it is not drawn; else its `corners`, if any.
+fn placed(
+    c: &mut Canvas,
+    ui: &Ui,
+    path: Option<&Path>,
+    corners: Option<[[f32; 2]; 4]>,
+) -> Option<Option<[[f32; 2]; 4]>> {
+    let Some(p) = path else {
+        return Some(corners);
+    };
+    let frame = sheet_frame(c, ui, &p.frames);
+    p.at.get(usize::from(frame)).copied().flatten().map(Some)
 }
 
 /// Lay a cover's quads (from `start`) back by `tilt` radians about the middle of `b`, as a disc
@@ -1292,7 +1330,12 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
             tint,
             frames,
             more,
+            corners,
+            path,
         } => {
+            let Some(quad) = placed(c, s.ui, path.as_ref(), *corners) else {
+                return;
+            };
             let mut src = *src;
             if let Some(f) = frames {
                 let frame = sheet_frame(c, s.ui, f);
@@ -1304,7 +1347,12 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
                 src[0] += src[2] * (frame % f.columns);
                 src[1] += src[3] * (frame / f.columns);
             }
-            picture(c, src, *slice, at(*b, ox, oy), s.paint(*tint));
+            let b = at(*b, ox, oy);
+            let start = c.draw.len();
+            picture(c, src, *slice, b, s.paint(*tint));
+            if let Some(q) = quad {
+                corners_art(c, start, b, q.map(|[x, y]| [x + ox, y + oy]));
+            }
         }
         El::Text {
             b,
@@ -1477,7 +1525,12 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
             pan,
             tilt,
             corners,
+            path,
+            spin_from,
         } => {
+            let Some(corners) = placed(c, s.ui, path.as_ref(), *corners) else {
+                return;
+            };
             let b = at(*b, ox, oy);
             let tint = s.paint(Paint::Fixed(0xFFFF_FFFF));
             let start = c.draw.len();
@@ -1523,6 +1576,15 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
                         }
                     }
                 }
+                ArtSource::Next => {
+                    let Some(next) = s.next_cover() else {
+                        return;
+                    };
+                    components::cover_rounded(c, s.ui, next, b.x, b.y, b.w, radius.min(32.));
+                    if *radius > 32. {
+                        c.round_off_any(b.x, b.y, b.w, *radius, s.skin.bg());
+                    }
+                }
                 ArtSource::Focused => {
                     components::cover_rounded(c, s.ui, focused, b.x, b.y, b.w, radius.min(32.));
                     if *radius > 32. {
@@ -1555,7 +1617,7 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
                 }
             }
             if *spin != 0. && *source == ArtSource::Current {
-                spin_art(c, s, start, b, *spin, *radius);
+                spin_art(c, s, start, b, (*spin, *spin_from), *radius);
             }
             tilt_art(c, start, b, *tilt);
             if *pan {

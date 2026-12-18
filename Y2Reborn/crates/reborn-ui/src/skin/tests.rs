@@ -2,7 +2,7 @@
 //! performs no I/O; reading folders is tested in the app's `skins` module).
 use super::*;
 use crate::{Item, Ui};
-use reborn_core::{AppModel, Effect, PlaybackState, Screen, Source, Track};
+use reborn_core::{AppModel, Effect, PlaybackState, RepeatMode, Screen, Source, Track};
 use std::collections::HashMap;
 
 /// A skin package in memory. Pictures are PNG files (read by size, filled
@@ -2506,6 +2506,149 @@ fn a_cover_with_corners_sits_on_the_quadrilateral_given() {
         trouble(r##"{"now_playing": [{"type": "art", "size": 10, "corners": [[0, 0], [1, 0], [1, 1], [0, 1e9]]}]}"##)
             .contains("\"corners\" are four")
     );
+}
+
+/// A record an arm carries (`path`): each new song's cover follows the path's steps as a `once`
+/// sheet plays its frames, holds the last between songs, and is not drawn on a `null` step. The
+/// stack under it shows the next song's cover (`source: "next"`), a picture lies on a quad
+/// (`corners`), and the turntable's cover waits square until it is set down (`spin_from`).
+#[test]
+fn a_cover_on_a_path_follows_each_new_song_and_the_next_one_waits_under_it() {
+    const Q0: [[f32; 2]; 4] = [[10., 10.], [60., 12.], [62., 40.], [8., 38.]];
+    const Q1: [[f32; 2]; 4] = [[200., 10.], [260., 10.], [270., 50.], [190., 50.]];
+    const Q2: [[f32; 2]; 4] = [[100., 200.], [150., 200.], [150., 240.], [100., 240.]];
+    const Q3: [[f32; 2]; 4] = [[300., 300.], [340., 300.], [350., 330.], [290., 330.]];
+    let skin = compile_test(
+        r##"{"now_playing": [
+          {"type": "art", "x": 0, "y": 0, "size": 100, "source": "next", "fps": 15,
+           "path": [null, [[200, 10], [260, 10], [270, 50], [190, 50]], [[200, 10], [260, 10], [270, 50], [190, 50]]]},
+          {"type": "art", "x": 0, "y": 0, "size": 100, "fps": 15,
+           "path": [[[10, 10], [60, 12], [62, 40], [8, 38]], [[100, 200], [150, 200], [150, 240], [100, 240]], null]},
+          {"type": "image", "x": 0, "y": 0, "w": 8, "h": 30, "image": "bar",
+           "corners": [[300, 300], [340, 300], [350, 330], [290, 330]]},
+          {"type": "art", "x": 100, "y": 250, "size": 100, "spin": 60, "spin_from": 500, "if": "!changing"}
+        ]}"##,
+    )
+    .unwrap();
+    let ui = skinned(skin);
+    let tracks = library(3);
+    let mut m = model(Screen::NowPlaying);
+    m.replace_queue(tracks.clone(), 0).unwrap();
+    m.playback = PlaybackState::Paused;
+    let close = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 0.5 && (a[1] - b[1]).abs() < 0.5;
+    let on = |quads: &[reborn_graphics::Quad], q: [[f32; 2]; 4]| {
+        quads.iter().any(|x| {
+            x.warp
+                .is_some_and(|w| (0..4).all(|i| w.corners.iter().any(|p| close(*p, q[i]))))
+        })
+    };
+    let arts = |quads: &[reborn_graphics::Quad]| {
+        quads
+            .iter()
+            .filter(|q| q.tex == reborn_graphics::Tex::Art)
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    // Between songs: the next song's cover on the stack, nothing carried, the turntable's cover.
+    let quads = ui.draw(&m, &tracks, true);
+    assert!(on(&quads, Q1), "the next cover lies on the stack");
+    assert!(!on(&quads, Q0) && !on(&quads, Q2), "nothing carried");
+    assert_eq!(arts(&quads).len(), 1, "only the turntable's cover");
+    assert!(
+        ui.take_wanted_thumbs().iter().any(|(_, i)| *i == 1),
+        "the next song's cover is the second song's"
+    );
+    assert!(
+        quads
+            .iter()
+            .any(|q| q.tex == reborn_graphics::Tex::Skin && on(std::slice::from_ref(q), Q3)),
+        "a picture on its corners"
+    );
+    // A new song: its cover on the path's first step, the stack's step hidden.
+    m.queue_position = 1;
+    let quads = ui.draw(&m, &tracks, true);
+    let carried = arts(&quads);
+    assert!(on(&carried, Q0), "the new song's cover on the stack");
+    assert!(!on(&quads, Q1), "no next cover under it yet");
+    assert!(ui.animating());
+    // A frame on (fps 15): carried, and the record after it (the third song's) shows under it.
+    let key = ui.track_change.get().unwrap().0;
+    let since = std::time::Instant::now() - std::time::Duration::from_millis(100);
+    ui.track_change.set(Some((key, Some(since))));
+    let quads = ui.draw(&m, &tracks, true);
+    assert!(on(&arts(&quads), Q2) && on(&quads, Q1));
+    assert!(ui.take_wanted_thumbs().iter().any(|(_, i)| *i == 2));
+    // The turntable's cover stands square until `spin_from`, then turns from there.
+    ui.track_change.set(Some((key, None)));
+    let turned = |ui: &Ui, m: &AppModel| {
+        arts(&ui.draw(m, &tracks, true))
+            .into_iter()
+            .find(|q| q.y >= 249.)
+            .unwrap()
+            .warp
+    };
+    m.position_ms = 400;
+    assert_eq!(turned(&ui, &m), None, "still square before it is set down");
+    m.position_ms = 750;
+    let w = turned(&ui, &m).expect("a quarter turn 250 ms on").corners;
+    assert!(close(w[0], [200., 250.]), "{w:?}");
+    // Nothing new follows when the song repeats; the last song is followed by the first again
+    // when the queue repeats, by nothing when it does not.
+    m.position_ms = 0;
+    m.settings.repeat = RepeatMode::Track;
+    assert!(!on(&ui.draw(&m, &tracks, true), Q1));
+    m.settings.repeat = RepeatMode::Off;
+    m.queue_position = 2;
+    ui.draw(&m, &tracks, true);
+    ui.track_change
+        .set(Some((ui.track_change.get().unwrap().0, None)));
+    assert!(!on(&ui.draw(&m, &tracks, true), Q1), "the queue's end");
+    m.settings.repeat = RepeatMode::All;
+    let _ = ui.take_wanted_thumbs();
+    assert!(on(&ui.draw(&m, &tracks, true), Q1));
+    assert!(ui.take_wanted_thumbs().iter().any(|(_, i)| *i == 0));
+    // What is checked.
+    for (screens, problem) in [
+        (
+            r##"{"now_playing": [{"type": "art", "size": 10, "corners": [[0, 0], [1, 0], [1, 1], [0, 1]], "path": [null, null]}]}"##,
+            "not both",
+        ),
+        (
+            r##"{"now_playing": [{"type": "art", "size": 10, "path": [null]}]}"##,
+            "\"path\" is 2 to",
+        ),
+        (
+            r##"{"now_playing": [{"type": "image", "x": 0, "y": 0, "w": 8, "h": 30, "image": "bar", "path": [null, [[0, 0], [1, 0]]]}]}"##,
+            "",
+        ),
+        (
+            r##"{"now_playing": [{"type": "image", "x": 0, "y": 0, "w": 8, "h": 30, "image": "bar", "path": [null, [[0, 0], [1, 0], [1, 1], [0, 1e9]]]}]}"##,
+            "each step of \"path\"",
+        ),
+        (
+            r##"{"now_playing": [{"type": "image", "x": 0, "y": 0, "w": 8, "h": 30, "image": "bar", "fps": 4}]}"##,
+            "\"fps\" needs \"frames\" or \"path\"",
+        ),
+        (
+            r##"{"now_playing": [{"type": "art", "size": 10, "fps": 99, "path": [null, null]}]}"##,
+            "\"fps\" is 0.5 to",
+        ),
+        (
+            r##"{"now_playing": [{"type": "art", "size": 10, "spin": 30, "spin_from": -1}]}"##,
+            "\"spin_from\" is 0 to",
+        ),
+        (
+            r##"{"now_playing": [{"type": "art", "size": 10, "source": "later"}]}"##,
+            "current, next, focused or row",
+        ),
+        (
+            r##"{"list": [{"type": "list", "x": 0, "y": 0, "w": 480, "rows": 4, "row_height": 40, "row": [{"type": "art", "size": 10, "source": "next"}]}]}"##,
+            "\"next\" is not for list rows",
+        ),
+    ] {
+        let found = trouble(screens);
+        assert!(found.contains(problem), "{screens}: {found}");
+    }
 }
 
 /// The picture skins (Neo-Tokyo Jukebox, Walker) load from their real files: every picture

@@ -4,6 +4,17 @@ y2-dlp has its own version (`y2_dlp/__init__.py`, shown by `y2-dlp --version` an
 `version` in `/api/status`), independent of the Y2Linux/Y2Reborn base release it is
 built on (`1.0.0-beta.9.3.70`).
 
+## Unreleased
+
+- **Neo-Tokyo Jukebox keeps the cover on the record all the way**: the
+  stack's top record shows the next song's cover; when a song starts, the
+  arm lifts that record, cover and all, and carries it to the turntable,
+  where the record under it on the stack shows the song after. Set down,
+  it starts turning from where it lies, without a jump. Skins can move a
+  cover or picture frame by frame with a song change (`path`), show the
+  next song's cover (`source: "next"`), put a picture on a quadrilateral
+  (`corners`) and start a spinning cover later (`spin_from`).
+
 ## 0.2.8
 
 - **The companion web page becomes a phone app for the Y2** (port 8080),

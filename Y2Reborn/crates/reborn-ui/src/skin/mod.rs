@@ -506,6 +506,8 @@ pub(crate) enum ArtSource {
     /// The highlighted row's cover, or Now Playing's when it has none.
     Focused,
     Row,
+    /// The song that plays after this one (`source: "next"`), none when nothing new follows.
+    Next,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -564,6 +566,10 @@ pub(crate) enum El {
         /// More sheets of the same size and layout (`then`), played after this one's frames: each
         /// one's first frame, as `src` is the first's.
         more: Vec<[u16; 4]>,
+        /// Drawn onto this quadrilateral instead of its box, in perspective (`corners`).
+        corners: Option<[[f32; 2]; 4]>,
+        /// Moved frame by frame from each new song (`path`).
+        path: Option<Path>,
     },
     Text {
         b: Bx,
@@ -613,6 +619,11 @@ pub(crate) enum El {
         /// Drawn onto this quadrilateral instead of its box (`corners`: top-left, top-right,
         /// bottom-right, bottom-left), in perspective: a poster or screen in a pre-rendered room.
         corners: Option<[[f32; 2]; 4]>,
+        /// Moved frame by frame from each new song (`path`): a record an arm carries.
+        path: Option<Path>,
+        /// Milliseconds into the song a spinning cover starts to turn (`spin_from`): set down on
+        /// the turntable then, it starts as it was carried, square.
+        spin_from: f32,
     },
     List {
         b: Bx,
@@ -659,6 +670,15 @@ pub(crate) struct Frames {
     pub fps: f32,
     pub columns: u16,
     pub once: bool,
+}
+
+/// Where a picture or cover is, frame by frame, from each new song (`path`, `fps`): four corners
+/// on the screen as `corners` takes them, or `None` where it is not drawn that frame. It steps
+/// with a `once` sprite sheet of the same `fps`, and holds its last frame between songs.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Path {
+    pub frames: Frames,
+    pub at: Vec<Option<[[f32; 2]; 4]>>,
 }
 
 /// An `indicators` element's icon size, spacing and colours.
