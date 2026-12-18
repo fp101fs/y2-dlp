@@ -2567,9 +2567,16 @@ fn a_cover_on_a_path_follows_each_new_song_and_the_next_one_waits_under_it() {
     );
     // A new song: its cover on the path's first step, the stack's step hidden.
     m.queue_position = 1;
+    let _ = ui.take_wanted_thumbs();
     let quads = ui.draw(&m, &tracks, true);
-    let carried = arts(&quads);
-    assert!(on(&carried, Q0), "the new song's cover on the stack");
+    // Carried, it is the song's thumbnail (the one the stack showed for it): the full cover is
+    // still the last song's for a moment after a change.
+    assert!(
+        !on(&arts(&quads), Q0),
+        "not the full cover, which may be the last song's"
+    );
+    assert!(on(&quads, Q0), "the new song's cover on the stack");
+    assert!(ui.take_wanted_thumbs().iter().any(|(_, i)| *i == 1));
     assert!(!on(&quads, Q1), "no next cover under it yet");
     assert!(ui.animating());
     // A frame on (fps 15): carried, and the record after it (the third song's) shows under it.
@@ -2577,7 +2584,7 @@ fn a_cover_on_a_path_follows_each_new_song_and_the_next_one_waits_under_it() {
     let since = std::time::Instant::now() - std::time::Duration::from_millis(100);
     ui.track_change.set(Some((key, Some(since))));
     let quads = ui.draw(&m, &tracks, true);
-    assert!(on(&arts(&quads), Q2) && on(&quads, Q1));
+    assert!(on(&quads, Q2) && on(&quads, Q1));
     assert!(ui.take_wanted_thumbs().iter().any(|(_, i)| *i == 2));
     // The turntable's cover stands square until `spin_from`, then turns from there.
     ui.track_change.set(Some((key, None)));

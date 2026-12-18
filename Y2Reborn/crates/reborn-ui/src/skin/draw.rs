@@ -260,11 +260,26 @@ impl Scene<'_> {
             None if m.settings.repeat == RepeatMode::All && m.queue.len() > 1 => m.queue.first()?,
             None => return None,
         };
+        Some(self.in_library(next))
+    }
+
+    /// A queued song as the library has it (its index carries the thumbnail), if it does.
+    fn in_library(&self, song: &Track) -> Option<(usize, &Track)> {
         let index = self
             .tracks
             .iter()
-            .position(|t| t.id == next.id && t.source_id == next.source_id);
-        Some(index.map(|i| (i, &self.tracks[i])))
+            .position(|t| t.id == song.id && t.source_id == song.source_id)?;
+        Some((index, &self.tracks[index]))
+    }
+
+    /// The song playing as the library has it, for a cover on a `path`: a record being carried
+    /// shows its thumbnail, the picture the stack showed for it as the next song. The full cover
+    /// is the last song's for a moment after a change (held until the new one is decoded).
+    fn carried_cover(&self) -> Option<(usize, &Track)> {
+        self.m
+            .current()
+            .filter(|t| !t.is_radio())
+            .and_then(|t| self.in_library(t))
     }
 
     fn empty_copy(&self) -> (&'static str, &'static str, Option<&'static str>) {
@@ -1542,7 +1557,14 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
                 ArtSource::Focused if focused.is_none() => &ArtSource::Current,
                 other => other,
             };
+            let carried = path.as_ref().and_then(|_| s.carried_cover());
             match source {
+                ArtSource::Current if carried.is_some() => {
+                    components::cover_rounded(c, s.ui, carried, b.x, b.y, b.w, radius.min(32.));
+                    if *radius > 32. {
+                        c.round_off_any(b.x, b.y, b.w, *radius, s.skin.bg());
+                    }
+                }
                 ArtSource::Current => {
                     if s.has_art && s.m.current().is_some() {
                         c.draw.push(Quad {
