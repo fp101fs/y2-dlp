@@ -60,7 +60,10 @@ FIELDS = ("title", "artist", "album", "album_artist", "year", "genre", "track_no
 MAX_LEN = {"title": 200, "artist": 150, "album": 200, "album_artist": 150, "genre": 60}
 MAX_TRACK = 999
 MAX_DESCRIPTION = 400
-BATCH = 20  # songs per request
+# Songs per request. The free gateway answers at ~11 s per song however they are
+# batched (device check 2026-12-18): 5 songs ~55 s, while 20 took 105 s (near
+# ai.MAX_TIME) and came back with only 12 answers. 5 keeps well under the cap.
+BATCH = 5
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 SYSTEM = """You fix the tags of songs in a music library, like a careful music librarian.

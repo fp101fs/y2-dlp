@@ -10,6 +10,7 @@ from . import ai, ai_retag
 from .ai_job import song_paths
 from .config import Config
 from .library import Library
+from .workload import WorkloadLease
 
 MAX_FAILURES = 3
 
@@ -27,9 +28,19 @@ def dry_run(
     library: Library | None = None,
     propose: Callable[..., Any] = ai_retag.propose_many,
     sleep: Callable[[float], None] = time.sleep,
+    lease_fn: Callable[[], Any] = WorkloadLease,
 ) -> int:
     """Ask the AI about `paths` (songs or folders; none = the whole library)
-    and print what would change. Writes nothing."""
+    and print what would change. Writes nothing. Holds the workload lease
+    like the daemon's job: on the Y2 a dark screen otherwise turns Wi-Fi off
+    within minutes (found in the step-7 device check)."""
+    with lease_fn():
+        return _dry_run(cfg, paths, out, client, covers, library, propose, sleep)
+
+
+def _dry_run(cfg: Config, paths: Sequence[str], out: TextIO | None, client: Any, covers: Any,
+             library: Library | None, propose: Callable[..., Any],
+             sleep: Callable[[float], None]) -> int:
     out = out or sys.stdout
     library = library or Library()
     todo, ignored = song_paths(list(paths) or library.roots, library.roots)
@@ -50,12 +61,15 @@ def dry_run(
                 settled.add(path)
                 failures = 0
                 counts[_one(library, covers, path, tags, out)] += 1
+                _flush(out)  # shown song by song even when the output is a file or pipe
         except ai.RateLimited as exc:
             print(f"AI rate limit: waiting {exc.wait:.0f} s", file=out)
+            _flush(out)
             sleep(max(1.0, exc.wait))
         except ai.AiError as exc:
             failures += 1
             print(f"AI failed: {exc}", file=out)
+            _flush(out)
             if failures >= MAX_FAILURES:
                 return 1
             sleep(5.0)
@@ -64,6 +78,13 @@ def dry_run(
           f"{counts['same']} already right, {counts['unsure']} unsure, {counts['failed']} unreadable. "
           "Nothing written (dry run).", file=out)
     return 0
+
+
+def _flush(out: TextIO) -> None:
+    try:
+        out.flush()
+    except (AttributeError, OSError, ValueError):
+        pass
 
 
 def _one(library: Library, covers: Any, path: str, tags: dict[str, str] | None, out: TextIO) -> str:

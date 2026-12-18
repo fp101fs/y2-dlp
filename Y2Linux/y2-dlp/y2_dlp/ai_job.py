@@ -58,7 +58,7 @@ def song_paths(paths: Sequence[str] | str, roots: Sequence[str] | None = None) -
         if not isinstance(p, str) or not p or not inside(p, roots):
             ignored += 1
         elif os.path.isdir(p):
-            out.extend(sorted(audio_paths([p])))
+            out.extend(sorted(audio_paths([p], roots)))
         elif os.path.isfile(p) and p.lower().endswith(AUDIO_EXTS):
             out.append(p)
         else:

@@ -68,6 +68,14 @@ class SongPathsTests(TempRoot):
         a = touch(os.path.join(self.music, "a.mp3"))
         self.assertEqual(ai_job.song_paths([self.root]), ([a], 0))
 
+    def test_downloads_folder_found_from_music(self) -> None:
+        # Found on the Y2: /media/sd/Music gave no songs, since the walk skipped the
+        # "y2-dlp" folder right under ITS start. Only the card root's y2-dlp is state.
+        song = touch(os.path.join(self.music, "y2-dlp", "Nirvana", "a.m4a"))
+        touch(os.path.join(self.root, "y2-dlp", "state.mp3"))
+        self.assertEqual(ai_job.song_paths([self.music], [self.root]), ([song], 0))
+        self.assertEqual(ai_job.song_paths([self.root], [self.root]), ([song], 0))
+
 
 class FakeJob:
     def __init__(self, busy: bool = False) -> None:
@@ -326,11 +334,22 @@ class DryRunTests(TempRoot):
             def ask_json(self, prompt: str, system: str | None = None) -> Any:
                 raise ai.AiError("AI unreachable")
 
+        events: list[str] = []
+
+        class Lease:
+            def __enter__(self) -> None:
+                events.append("held")
+
+            def __exit__(self, *exc: Any) -> None:
+                events.append("let go")
+
         out = io.StringIO()
         code = ai_cli.dry_run(Config(), [a], out=out, client=Down(), covers=NoCovers(),
-                              library=Library([self.music]), sleep=lambda s: None)
+                              library=Library([self.music]), sleep=lambda s: None, lease_fn=Lease)
         self.assertEqual(code, 1)
         self.assertEqual(out.getvalue().count("AI failed: AI unreachable"), ai_cli.MAX_FAILURES)
+        # The dry run keeps the Y2 awake (and its Wi-Fi on) like the daemon's job.
+        self.assertEqual(events, ["held", "let go"])
 
 
 class FollowTests(unittest.TestCase):

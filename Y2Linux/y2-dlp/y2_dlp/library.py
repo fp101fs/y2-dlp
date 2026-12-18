@@ -168,12 +168,18 @@ def _skip(name: str) -> bool:
     return name.startswith(".") or name in SKIP_DIRS
 
 
-def audio_paths(roots: Iterable[str]) -> list[str]:
+def audio_paths(roots: Iterable[str], library: Iterable[str] | None = None) -> list[str]:
+    """Songs under `roots`. ROOT_SKIP_DIRS are skipped only right under a
+    library root: `library` (default: the walked roots themselves), so a
+    walk of /media/sd/Music still finds /media/sd/Music/y2-dlp."""
     out = []
+    roots = list(roots)
+    tops = {os.path.normpath(r) for r in (roots if library is None else library)}
     for root in roots:
         for here, dirs, files in os.walk(root):
+            at_top = os.path.normpath(here) in tops
             dirs[:] = sorted(
-                d for d in dirs if not _skip(d) and not (here == root and d in ROOT_SKIP_DIRS)
+                d for d in dirs if not _skip(d) and not (at_top and d in ROOT_SKIP_DIRS)
             )
             for name in files:
                 if not name.startswith(".") and name.lower().endswith(AUDIO_EXTS):

@@ -197,7 +197,7 @@ class ProposeManyTests(unittest.TestCase):
 
     def test_batches_of_twenty_in_order(self) -> None:
         fake = ScriptedAi(lambda items: [good_for(i) for i in reversed(items)])  # any order
-        out = self.run_many(fake, self.paths)
+        out = self.run_many(fake, self.paths, batch=20)
         self.assertEqual([len(a) for a in fake.asked], [20, 20, 5])
         self.assertEqual([p for p, _ in out], self.paths)
         for path, tags in out:
@@ -218,7 +218,7 @@ class ProposeManyTests(unittest.TestCase):
                     {**good_for(items[0]), "id": 1, "title": "Dup"},  # a second answer for 1 is ignored
                     {**good_for(items[5]), "id": 99}]             # an unknown id is ignored
         fake = ScriptedAi(answer)
-        out = dict(self.run_many(fake, self.paths[:6]))
+        out = dict(self.run_many(fake, self.paths[:6], batch=20))
         self.assertEqual(len(out), 6)
         self.assertEqual(out[self.paths[0]]["title"], "Song 0")
         self.assertIsNone(out[self.paths[1]])
@@ -261,7 +261,7 @@ class ProposeManyTests(unittest.TestCase):
 
         got = []
         with self.assertRaises(ai.RateLimited):
-            for path, _tags in ai_retag.propose_many(ScriptedAi(answer), self.paths, none_opener):
+            for path, _tags in ai_retag.propose_many(ScriptedAi(answer), self.paths, none_opener, batch=20):
                 got.append(path)
         self.assertEqual(got, self.paths[:20])  # the caller asks again about the rest
         with self.assertRaises(ai.AiError):  # unreachable: raised, not taken as a bad answer
@@ -272,6 +272,7 @@ class ProposeManyTests(unittest.TestCase):
         self.assertEqual(len(self.run_many(fake, self.paths[:7], batch=3)), 7)
         self.assertEqual([len(a) for a in fake.asked], [3, 3, 1])
         self.assertEqual(self.run_many(fake, []), [])
+        self.assertEqual(ai_retag.BATCH, 5)  # bigger batches near ai.MAX_TIME on the free gateway
 
 
 @unittest.skipUnless(HAVE_MUTAGEN, "needs mutagen")
