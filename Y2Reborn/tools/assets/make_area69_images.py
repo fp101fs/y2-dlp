@@ -4,8 +4,9 @@
 The alien is "Alien" by Willy Decarpentrie (Sketchfab), CC-BY-4.0:
 https://sketchfab.com/3d-models/alien-c8da20ee647b4bda8b164d442b13ab4a
 
-A pre-rendered containment lab, green-black haze and scanlines, a lit specimen
-tank in the lower right. In the tank the alien's head and neck (gltf_render.py:
+A pre-rendered containment lab, green-black haze and scanlines, a low green
+light in the lower right. Against the room itself (no tank, nothing behind it)
+the alien's head and neck (gltf_render.py:
 skinning, a z-buffer, its textures; its occlusion map darkens the creases and
 the orange of its eyes glows) turn and breathe through the model's whole idle,
 "Take 001": 3.333 s, which ends where it starts, so 30 frames at 9 fps loop
@@ -69,10 +70,10 @@ BLOOD = np.array([1.00, 0.23, 0.18])
 HAZE = np.array([0.05, 0.16, 0.08])
 
 LIGHTS = {
-    "key": (-0.55, -0.35, 0.75),         # the tank's floor light, from below and in front
+    "key": (-0.55, -0.35, 0.75),         # a floor light, from below and in front
     "key_color": (0.42, 0.78, 0.48),
     "ambient": (0.09, 0.14, 0.10),
-    "rims": [((0.75, 0.35, -0.55), (0.35, 1.10, 0.50)),     # the tank's back glow
+    "rims": [((0.75, 0.35, -0.55), (0.35, 1.10, 0.50)),     # the green glow behind
              ((-0.85, 0.20, -0.45), (0.55, 0.10, 0.08))],   # a red warning lamp, off to the left
     "points": [((40.0, 260.0, 160.0), (0.10, 0.22, 0.12), 160.0)],
 }
@@ -121,8 +122,7 @@ def font(size: int, bold: bool = True):
 
 
 # ---------------------------------------------------------------- the room
-TANK_L, TANK_R = 330, 474                # the specimen tank's glass, screen x
-TANK_TOP = 168                           # its lid's lower edge
+GLOW_L, GLOW_R = 330, 474                # the light behind the alien, screen x
 
 
 def room() -> Image.Image:
@@ -132,7 +132,7 @@ def room() -> Image.Image:
     col = np.zeros((h, w, 3), np.float32)
     col += np.array([0.012, 0.022, 0.016])
     col += np.array([0.010, 0.030, 0.016]) * (ys / H)[..., None]
-    # Wall panels: faint seams, the lower ones lit a little by the tank.
+    # Wall panels: faint seams, the lower ones lit a little by the green light.
     seam = np.zeros((h, w), np.float32)
     seam = np.maximum(seam, (np.abs((ys - 20) % 54 - 27) > 26.2).astype(np.float32))
     seam = np.maximum(seam, (np.abs((xs + 30) % 96 - 48) > 47.2).astype(np.float32) * (ys > 20))
@@ -148,60 +148,10 @@ def room() -> Image.Image:
                      np.float32) / 255
     fog = blur(fog, 14 * SS) * (0.4 + 0.6 * ys / H)
     col += fog[..., None] * HAZE * 0.9
-    # The tank's glow, spilling onto the wall around it and the floor below.
-    cx, cy = (TANK_L + TANK_R) / 2, 268
+    # A low green light behind the alien, soft on the wall: no tank, the head stands in the room.
+    cx, cy = (GLOW_L + GLOW_R) / 2, 268
     d2 = ((xs - cx) / 120) ** 2 + ((ys - cy) / 150) ** 2
     col += np.exp(-d2 * 1.6)[..., None] * np.array([0.05, 0.22, 0.09])
-    # The tank: a lit column of murky liquid behind the glass.
-    inside = (xs > TANK_L) & (xs < TANK_R) & (ys > TANK_TOP)
-    u = (xs - TANK_L) / (TANK_R - TANK_L)
-    body = np.sin(np.clip(u, 0, 1) * math.pi) ** 0.7
-    liquid = (np.array([0.04, 0.17, 0.07])[None, None] * (0.6 + 0.6 * body[..., None])
-              + np.array([0.06, 0.20, 0.08]) * np.clip((ys - 250) / 110, 0, 1)[..., None])
-    col = np.where(inside[..., None], liquid + fog[..., None] * np.array([0.03, 0.10, 0.05]), col)
-    # Bubbles, still (the alien moves; the liquid only hangs).
-    bub = Image.new("L", (w, h), 0)
-    bd = ImageDraw.Draw(bub)
-    brng = np.random.default_rng(69)
-    for _ in range(46):
-        bx = brng.uniform(TANK_L + 8, TANK_R - 8)
-        by = brng.uniform(TANK_TOP + 10, H - 6)
-        r = brng.uniform(0.8, 2.6)
-        bd.ellipse(((bx - r) * SS, (by - r) * SS, (bx + r) * SS, (by + r) * SS), outline=255, width=SS)
-    bub_a = np.asarray(bub, np.float32) / 255
-    col += bub_a[..., None] * np.array([0.10, 0.32, 0.16])
-    # The glass's edges and its highlights.
-    for gx, k in ((TANK_L, 1.0), (TANK_R, 0.7)):
-        edge = np.exp(-((xs - gx) / 1.6) ** 2) * (ys > TANK_TOP - 2)
-        col += edge[..., None] * np.array([0.18, 0.55, 0.28]) * k
-    hl = np.exp(-((xs - (TANK_L + 16)) / 3.0) ** 2) * (ys > TANK_TOP + 6) * 0.5
-    hl += np.exp(-((xs - (TANK_R - 22)) / 1.5) ** 2) * (ys > TANK_TOP + 6) * 0.25
-    col += hl[..., None] * np.array([0.30, 0.75, 0.45]) * (0.4 + 0.6 * (ys / H))[..., None]
-    # The lid: a dark steel band with a slot of light below it.
-    lid = (xs > TANK_L - 10) & (xs < TANK_R + 6) & (ys > TANK_TOP - 26) & (ys < TANK_TOP)
-    steel = np.array([0.035, 0.05, 0.042]) + np.array([0.02, 0.03, 0.025]) * ((ys - (TANK_TOP - 26)) / 26)[..., None]
-    col = np.where(lid[..., None], steel, col)
-    slot = np.exp(-((ys - TANK_TOP - 1.5) / 1.2) ** 2) * (xs > TANK_L) * (xs < TANK_R)
-    col += slot[..., None] * np.array([0.30, 0.95, 0.45])
-    # Pipes from the lid up into the dark.
-    for px, pw in ((TANK_L + 22, 7), (TANK_R - 34, 10)):
-        pipe = (np.abs(xs - px) < pw / 2) & (ys < TANK_TOP - 26)
-        shade = 1 - np.abs(xs - px) / (pw / 2)
-        col = np.where(pipe[..., None], (np.array([0.03, 0.045, 0.038]) + np.array([0.04, 0.07, 0.05])
-                                         * shade[..., None] ** 2), col)
-    # The red warning lamp on the lid, and its glow.
-    lx, ly = TANK_L + 4, TANK_TOP - 13
-    lamp = np.exp(-(((xs - lx) ** 2 + (ys - ly) ** 2) / 4.0))
-    lglow = np.exp(-(((xs - lx) ** 2 + (ys - ly) ** 2) / 900.0))
-    col += lamp[..., None] * BLOOD * 1.4 + lglow[..., None] * BLOOD * 0.10
-    # A strip of lit stencil on the lid.
-    txt = Image.new("L", (w, h), 0)
-    td = ImageDraw.Draw(txt)
-    f = font(10 * SS)
-    td.text(((TANK_L + 16) * SS, (TANK_TOP - 20) * SS), "SPECIMEN 069  //  LIVE",
-            font=f, fill=255)
-    ta = np.asarray(txt, np.float32) / 255
-    col += ta[..., None] * np.array([0.16, 0.48, 0.24])
     # The big stencil on the wall behind the text, barely there.
     big = Image.new("L", (w, h), 0)
     bd = ImageDraw.Draw(big)
@@ -274,7 +224,7 @@ def fit(m: Model, pose: Pose):
 def frame(m: Model, pose: Pose, t: float, f: float, center) -> Image.Image:
     meshes = skinned_meshes(m, pose, t)
     color, alpha, depth = raster(m, meshes, VIEW, f, center, (FW, FH), LIGHTS, SS)
-    # Haze in front of it, thicker toward the bottom of the tank; a green sheen.
+    # Haze in front of it, thicker toward the bottom; a green sheen.
     hh = color.shape[0]
     fogk = (0.10 + 0.18 * (np.arange(hh) / hh))[:, None, None]
     color = color * (1 - fogk) + HAZE * 1.6 * fogk
@@ -283,7 +233,7 @@ def frame(m: Model, pose: Pose, t: float, f: float, center) -> Image.Image:
     rgb, a = arr[..., :3], arr[..., 3:]
     rgb = rgb + grain(FW, FH, BUST[0], BUST[1])[..., None] * 0.006
     rgb = scanlines(rgb, BUST[1])
-    # A faint glow round the silhouette, in the tank's green.
+    # A faint glow round the silhouette, in the room's green.
     glow = blur(a[..., 0], 3.0) * 0.35
     a2 = np.maximum(a[..., 0], glow)
     rgb = np.where(a > 0.01, rgb, np.array([0.20, 0.70, 0.32]))
@@ -376,7 +326,7 @@ def skin_json() -> dict:
         "name": "REBEL Area 69",
         "author": "Claude; alien model \"Alien\" by Willy Decarpentrie (Sketchfab, CC-BY-4.0)",
         "version": "1.0",
-        "description": "A dark containment lab: a real 3D alien turns its head in a lit specimen tank while "
+        "description": "A dark containment lab: a real 3D alien turns its head in the dark of the lab while "
                        "the music plays, and freezes mid-move when paused.",
         "cover_shape": "square",
         "palette": {"bg": "#050906", "text": "#DDF7E1", "muted": "#93B89C", "dim": "#6A8C72",

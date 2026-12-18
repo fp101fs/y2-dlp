@@ -2791,3 +2791,25 @@ fn a_sheet_on_the_play_clock_holds_its_frame_while_paused_and_resumes_from_it() 
     let wall = still.replace(r#""clock": "playing""#, r#""clock": "wall""#);
     assert!(compile("test", &wall, &sheet).is_ok());
 }
+
+#[test]
+fn a_skin_shows_the_phone_code_not_a_plain_sheet() {
+    // Edit Metadata / Delete Track under a skin: the QR code draws (its black modules),
+    // not the generic sheet with only "Close" (seen on the Y2 under REBEL Area 69).
+    let mut ui = skinned(classic());
+    let mut m = model(Screen::Tracks);
+    m.navigation.modal = Some(reborn_core::Modal::PhoneQr);
+    ui.phone = Some(crate::phone_qr::PhoneTask {
+        delete: false,
+        title: "Song".into(),
+        artist: "Artist".into(),
+        token: Some("tok".into()),
+        url: Some("http://192.168.1.20:8080/?edit=tok".into()),
+        error: None,
+        opened: std::time::Instant::now(),
+        done_at: None,
+    });
+    let quads = ui.draw(&m, &[], false);
+    let modules = quads.iter().filter(|q| q.color == 0x111111FF).count();
+    assert!(modules > 50, "QR modules drawn: {modules}");
+}

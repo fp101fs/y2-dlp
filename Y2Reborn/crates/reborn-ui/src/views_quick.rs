@@ -53,12 +53,13 @@ fn eased(ui: &Ui, key: &str, start: Option<f32>, target: f32, rate: f32, settle:
         .ease(key, start, target, rate, settle, Instant::now())
 }
 
-/// A menu that draws as a sheet or a dialog: any but the Quick Menu's panel and the speed slider.
+/// A menu that draws as a sheet or a dialog: any but the Quick Menu's panel, the speed slider
+/// and a phone code (`phone_qr` draws its own).
 pub(crate) fn sheet_modal(m: &AppModel) -> bool {
     m.navigation.modal.is_some()
         && !matches!(
             m.navigation.modal,
-            Some(Modal::QuickMenu | Modal::BookSpeed)
+            Some(Modal::QuickMenu | Modal::BookSpeed | Modal::PhoneQr)
         )
 }
 

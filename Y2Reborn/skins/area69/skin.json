@@ -3,7 +3,7 @@
   "name": "REBEL Area 69",
   "author": "Claude; alien model \"Alien\" by Willy Decarpentrie (Sketchfab, CC-BY-4.0)",
   "version": "1.0",
-  "description": "A dark containment lab: a real 3D alien turns its head in a lit specimen tank while the music plays, and freezes mid-move when paused.",
+  "description": "A dark containment lab: a real 3D alien turns its head in the dark of the lab while the music plays, and freezes mid-move when paused.",
   "cover_shape": "square",
   "palette": {
     "bg": "#050906",

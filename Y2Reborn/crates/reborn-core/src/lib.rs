@@ -2229,6 +2229,30 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
 pub const HEAVY_LEAD_MS: u64 = 15_000;
 pub const HEAVY_AFTER_MS: u64 = 5_000;
 
+impl AppModel {
+    /// The library was read again (after a scan): a song list's menu named rows that may be gone,
+    /// so it closes, and a song's details go back to Songs. A phone code (Edit Metadata / Delete
+    /// Track) stays open: the companion has the library rescanned just before it says the code is
+    /// done, and the code then reads "Done on phone".
+    pub fn library_reloaded(&mut self) {
+        if !matches!(
+            self.screen,
+            Screen::Tracks | Screen::Album | Screen::Artist | Screen::Folders | Screen::TrackInfo
+        ) {
+            return;
+        }
+        if self.navigation.modal != Some(Modal::PhoneQr) {
+            self.navigation.modal = None;
+            self.navigation.context_target = None;
+            self.navigation.context_key = None;
+        }
+        if self.screen == Screen::TrackInfo {
+            self.screen = Screen::Tracks;
+            self.navigation.filter.clear();
+        }
+    }
+}
+
 #[cfg(test)]
 mod radio_station_tests {
     use super::*;
@@ -2258,6 +2282,31 @@ mod radio_station_tests {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn a_rescanned_library_closes_a_song_menu_but_not_a_phone_code() {
+        let mut m = AppModel {
+            screen: Screen::Album,
+            ..Default::default()
+        };
+        m.navigation.modal = Some(Modal::ContextMenu);
+        m.library_reloaded();
+        assert_eq!(m.navigation.modal, None);
+        m.navigation.modal = Some(Modal::PhoneQr);
+        m.library_reloaded();
+        assert_eq!(
+            m.navigation.modal,
+            Some(Modal::PhoneQr),
+            "it waits for Done on phone"
+        );
+        m.screen = Screen::Home;
+        m.navigation.modal = Some(Modal::ContextMenu);
+        m.library_reloaded();
+        assert_eq!(
+            m.navigation.modal,
+            Some(Modal::ContextMenu),
+            "only song lists"
+        );
+    }
     #[test]
     fn films_in_formats_the_player_cannot_show_are_films_that_do_not_play() {
         let film = |codec: &str| Track {

@@ -6,8 +6,8 @@ built on (`1.0.0-beta.9.3.70`).
 
 ## Unreleased
 
-- **REBEL Area 69 (1.0)**, a new dark Now Playing skin: a 3D alien in a
-  specimen tank (lower right) turns its head while music plays and stops
+- **REBEL Area 69 (1.0)**, a new dark Now Playing skin: a 3D alien in the
+  lower right, nothing behind it but the dark lab, turns its head while music plays and stops
   on its frame when paused, going on from it on play; title, artist,
   album and the time sit large on the left. Sprite sheets can now run on
   a play clock (`"clock": "playing"`); others keep the wall clock.
@@ -25,7 +25,8 @@ built on (`1.0.0-beta.9.3.70`).
   opens a form filled with the song's tags; Delete asks three times (the
   song, "type DELETE", a red Delete Forever) and removes the file with its
   own lyrics and cover beside it. Reborn then rescans, and the code reads
-  "Done on phone" for 2 s and closes (control op `phone_done`).
+  "Done on phone" for 2 s and closes (control op `phone_done`). The code
+  shows under every skin, and the rescan before "done" leaves it open.
 
 ## 0.2.9
 

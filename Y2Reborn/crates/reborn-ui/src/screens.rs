@@ -502,6 +502,16 @@ fn skinned_overlays(
             _ => (title, body, rows, focus, false, false),
         });
     }
+    if ui.alert.is_none()
+        && ui.pairing.is_none()
+        && ui.keyboard.is_none()
+        && m.navigation.modal == Some(Modal::PhoneQr)
+    {
+        // Edit Metadata / Delete Track: the QR code on its own sheet, in the skin's colours.
+        let at = c.draw.len();
+        crate::phone_qr::draw(c, ui, m);
+        skin::remap(c, at, &skin.palette, ui.cover_accent());
+    }
     if let Some((title, body, rows, focus, danger, dialog)) = &sheet {
         let layout = if *dialog {
             skin.layout("dialog").or_else(|| skin.layout("sheet"))

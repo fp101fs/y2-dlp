@@ -1568,22 +1568,7 @@ impl MainLoop {
             if let Ok(value) = rx.try_recv() {
                 match value {
                     Ok(t) => {
-                        if matches!(
-                            rt.model.screen,
-                            Screen::Tracks
-                                | Screen::Album
-                                | Screen::Artist
-                                | Screen::Folders
-                                | Screen::TrackInfo
-                        ) {
-                            rt.model.navigation.modal = None;
-                            rt.model.navigation.context_target = None;
-                            rt.model.navigation.context_key = None;
-                            if rt.model.screen == Screen::TrackInfo {
-                                rt.model.screen = Screen::Tracks;
-                                rt.model.navigation.filter.clear();
-                            }
-                        }
+                        rt.model.library_reloaded();
                         rt.model.library.tracks = t;
                         // A restored queue names its songs: their details now.
                         rt.model.rehydrate_queue();
