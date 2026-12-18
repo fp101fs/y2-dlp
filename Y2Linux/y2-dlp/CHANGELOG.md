@@ -15,7 +15,10 @@ built on (`1.0.0-beta.9.3.70`).
 - `y2_dlp/ai.py`: one client for the rest of y2-dlp: `Client.from_config(cfg)`,
   then `.chat(messages)`, `.ask(prompt, system=)` or `.ask_json(...)` (for
   tag fixing later). Uses the standard library only (`urllib`).
-  A call gives up after 30 s (Kilo answers in ~10 s). A rate limit (HTTP 429,
+  Replies stream in: a call gives up after 30 s of silence or 2 min in all
+  (kilo-auto/free routes to reasoning models that can think 30-60 s). The
+  Chat tab shows ". . ." while it waits and asks for short plain-text
+  answers (about 4x faster on a long question). A rate limit (HTTP 429,
   or an error that says so) holds that endpoint back for its Retry-After
   (else 60 s): calls fail at once with the wait, without asking it again.
 

@@ -74,7 +74,7 @@ class ClientTests(unittest.TestCase):
 
     def test_timeout_is_its_own_error(self) -> None:
         for err in (TimeoutError("timed out"), urllib.error.URLError(TimeoutError("timed out"))):
-            with self.assertRaisesRegex(ai.TimedOut, "30 s"):
+            with self.assertRaisesRegex(ai.TimedOut, "too long"):
                 ai.Client(post=FakePost(error=err)).ask("hi")
         self.assertEqual(ai.TIMEOUT, 30.0)
     def test_posts_openai_chat_to_default_gateway(self) -> None:
@@ -126,6 +126,40 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(ai.Client(post=FakePost('Sure: [1, 2] done')).ask_json("x"), [1, 2])
         with self.assertRaises(ai.AiError):
             ai.Client(post=FakePost("no json here")).ask_json("x")
+
+
+class FakeResponse(io.BytesIO):
+    def __init__(self, body: bytes, content_type: str) -> None:
+        super().__init__(body)
+        self.headers = {"Content-Type": content_type}
+
+
+class StreamTests(unittest.TestCase):
+    def post_with(self, body: bytes, content_type: str = "text/event-stream") -> bytes:
+        from unittest import mock
+        with mock.patch("urllib.request.urlopen", return_value=FakeResponse(body, content_type)) as op:
+            out = ai._post("https://h/v1/chat/completions", {"model": "m"}, {}, 30.0)
+        sent = json.loads(op.call_args.args[0].data)
+        self.assertTrue(sent["stream"])
+        return out
+
+    def test_stream_is_joined_into_one_reply(self) -> None:
+        body = (b": PROCESSING\n\n"
+                b'data: {"choices":[{"delta":{"role":"assistant","reasoning":"hmm"}}]}\n\n'
+                b'data: {"choices":[{"delta":{"content":"Mogwai, "}}]}\n\n'
+                b'data: {"choices":[{"delta":{"content":"Low"}}]}\n\n'
+                b"data: [DONE]\n\n")
+        self.assertEqual(ai._reply_text(self.post_with(body)), "Mogwai, Low")
+
+    def test_plain_json_answer_is_kept(self) -> None:
+        body = json.dumps({"choices": [{"message": {"content": "hi"}}]}).encode()
+        self.assertEqual(ai._reply_text(self.post_with(body, "application/json")), "hi")
+
+    def test_error_inside_stream_is_an_http_error(self) -> None:
+        body = b'data: {"error":{"code":429,"message":"rate limit"}}\n\n'
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            self.post_with(body)
+        self.assertEqual(caught.exception.code, 429)
 
 
 class SettingsTests(unittest.TestCase):
@@ -183,6 +217,8 @@ class ChatRouteTests(unittest.TestCase):
         r = api.post("/api/chat", {"messages": [{"role": "user", "content": "genre?"}]})
         self.assertEqual(r, {"ok": True, "reply": "Rock", "model": "kilo-auto/free"})
         self.assertEqual(leases, ["in", "out"])
+        sent = post.calls[0][1]["messages"]
+        self.assertEqual([m["role"] for m in sent], ["system", "user"])
         self.assertFalse(api.post("/api/chat", {"messages": []})["ok"])
 
 

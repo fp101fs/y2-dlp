@@ -22,6 +22,9 @@ from .workload import WorkloadLease
 # A cover upload (base64 JPEG) is the largest body the page sends.
 MAX_BODY = 8 * 1024 * 1024
 PHONE_FIELDS = ("title", "artist", "album", "album_artist", "track_no", "year", "genre")
+# The Chat tab shows plain text on a phone; short answers also come back sooner.
+CHAT_SYSTEM = ("You are the music assistant on an Innioasis Y2 music player, read on a phone. "
+               "Answer briefly, in plain text: no Markdown, no headings, no bold; simple numbered lines are fine.")
 PLAYBACK_ACTIONS = ("pause", "resume", "next", "previous", "seek", "volume")
 
 
@@ -160,6 +163,8 @@ class Api:
     def chat(self, body: dict[str, Any]) -> dict[str, Any]:
         """{"messages": [{role, content}]} -> {"reply"}; the page keeps the history."""
         messages = ai.clean_messages(body.get("messages"))
+        if messages[0]["role"] != "system":
+            messages.insert(0, {"role": "system", "content": CHAT_SYSTEM})
         client = self.ai_client(self.manager.cfg)
         with self.lease_fn():
             reply = client.chat(messages)

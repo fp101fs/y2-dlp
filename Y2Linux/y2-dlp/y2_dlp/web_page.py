@@ -151,6 +151,10 @@ INDEX_HTML = r"""<!doctype html>
   .msg { padding: 9px 12px; border-radius: 12px; max-width: 88%; white-space: pre-wrap; overflow-wrap: anywhere; }
   .msg.user { align-self: flex-end; background: var(--accent); color: #fff; }
   .msg.assistant { align-self: flex-start; background: var(--card2); }
+  .typing i { display: inline-block; width: 7px; height: 7px; margin: 0 3px; border-radius: 50%; background: var(--muted);
+    animation: blink 1.2s infinite both; }
+  .typing i:nth-child(2) { animation-delay: .2s; } .typing i:nth-child(3) { animation-delay: .4s; }
+  @keyframes blink { 0%, 80%, 100% { opacity: .2; } 40% { opacity: 1; } }
   .msg.err { align-self: flex-start; background: #4a2328; color: #ffb3b3; }
   #chatIn { flex: 1 1 180px; min-width: 0; resize: vertical; min-height: 44px; background: #101319; color: var(--text);
     border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font: inherit; }
@@ -680,8 +684,9 @@ if (["download", "library", "now", "chat"].includes(start)) show(start);
 let chat = [];
 try { chat = JSON.parse(localStorage.getItem("y2chat") || "[]"); } catch (e) { chat = []; }
 let aiDefaults = null;
-function paintChat(err) {
+function paintChat(err, waiting=false) {
   $("chatLog").innerHTML = chat.length || err ? chat.map((m) => `<div class="msg ${m.role}">${esc(m.content)}</div>`).join("")
+    + (waiting ? '<div class="msg assistant typing" aria-label="Waiting for the answer"><i></i><i></i><i></i></div>' : "")
     + (err ? `<div class="msg err">${esc(err)}</div>` : "") : '<span class="pill">Ask the AI anything about music.</span>';
   $("chatLog").scrollTop = $("chatLog").scrollHeight;
   localStorage.setItem("y2chat", JSON.stringify(chat.slice(-40)));
@@ -691,8 +696,8 @@ async function sendChat() {
   if (!text || $("chatSend").disabled) return;
   chat.push({role: "user", content: text}); $("chatIn").value = "";
   $("chatSend").disabled = true; $("chatSend").textContent = "...";
-  paintChat();
-  const r = await safeApi("/api/chat", {messages: chat}, 45000);
+  paintChat("", true);
+  const r = await safeApi("/api/chat", {messages: chat}, 135000);
   $("chatSend").disabled = false; $("chatSend").textContent = "Send";
   if (r.ok) { chat.push({role: "assistant", content: r.reply}); paintChat(); }
   else { chat.pop(); $("chatIn").value = text; paintChat(r.error || "No answer"); }

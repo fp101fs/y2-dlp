@@ -11,12 +11,13 @@ account); the endpoint and model are settings (config.json, the Chat tab).
     tags = client.ask_json("Fix these tags: ...")    # a dict or list
 
 Every failure is an AiError, short enough to show on the page: TimedOut
-after TIMEOUT seconds, RateLimited for HTTP 429 or a "rate limit" error.
+after TIMEOUT seconds of silence or MAX_TIME in all, RateLimited for HTTP 429 or a "rate limit" error.
 After a rate limit, calls to that endpoint fail at once, without asking
 it, until its Retry-After (or COOLDOWN seconds) has passed."""
 
 from __future__ import annotations
 
+import io
 import json
 import re
 import socket
@@ -32,9 +33,12 @@ from . import __version__
 DEFAULT_ENDPOINT = "https://api.kilo.ai/api/gateway"
 DEFAULT_MODEL = "kilo-auto/free"
 USER_AGENT = f"y2-dlp/{__version__}"
-# Kilo's free models answer in under ~10 s; a hung call gives up well before
-# the page's own 45 s wait.
+# Replies stream in, so TIMEOUT is how long the AI may say nothing at all
+# (keep-alives count); MAX_TIME caps a whole answer. kilo-auto/free routes
+# to reasoning models that think 30-60 s over a longer question (measured
+# 2026-12-18). The page waits a little longer than MAX_TIME.
 TIMEOUT = 30.0
+MAX_TIME = 120.0
 COOLDOWN = 60.0
 MAX_COOLDOWN = 600.0
 ROLES = ("system", "user", "assistant")
@@ -111,9 +115,36 @@ def clean_messages(messages: Any) -> list[dict[str, str]]:
 
 
 def _post(url: str, payload: dict[str, Any], headers: dict[str, str], timeout: float) -> bytes:
-    req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
+    """POSTs a streamed chat and returns it as one ordinary (non-streamed)
+    completion. An endpoint that ignores "stream" answers plain JSON, kept as is."""
+    req = urllib.request.Request(url, data=json.dumps({**payload, "stream": True}).encode("utf-8"),
+                                 headers={**headers, "Accept": "text/event-stream, application/json"}, method="POST")
+    deadline = time.monotonic() + MAX_TIME
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read()
+        if "text/event-stream" not in (resp.headers.get("Content-Type") or ""):
+            return resp.read()
+        parts: list[str] = []
+        for line in resp:  # each read waits at most `timeout`
+            if time.monotonic() > deadline:
+                raise TimeoutError("timed out")
+            text = line.decode("utf-8", "replace").strip()
+            if not text.startswith("data:"):
+                continue  # blank lines and ": keep-alive" comments
+            data = text[5:].strip()
+            if data == "[DONE]":
+                break
+            try:
+                chunk = json.loads(data)
+            except ValueError:
+                continue
+            if isinstance(chunk.get("error"), dict):  # failed after the 200 went out
+                err = chunk["error"]
+                code = err.get("code") if isinstance(err.get("code"), int) else 502
+                raise urllib.error.HTTPError(url, code, "stream error", resp.headers,
+                                             io.BytesIO(json.dumps(chunk).encode()))
+            for choice in chunk.get("choices") or []:
+                parts.append(str((choice.get("delta") or {}).get("content") or ""))
+    return json.dumps({"choices": [{"message": {"role": "assistant", "content": "".join(parts)}}]}).encode()
 
 
 class Client:
@@ -163,7 +194,7 @@ class Client:
             raise AiError(f"The AI answered HTTP {exc.code}" + (f": {detail}" if detail else "")) from exc
         except (urllib.error.URLError, OSError, ValueError) as exc:
             if _is_timeout(exc):
-                raise TimedOut(f"The AI did not answer in {round(self.timeout)} s; try again") from exc
+                raise TimedOut("The AI took too long to answer; try again") from exc
             reason = str(getattr(exc, "reason", exc)) or type(exc).__name__
             raise AiError(f"Could not reach the AI ({reason}); is Wi-Fi on?") from exc
         with _cooldowns_lock:
