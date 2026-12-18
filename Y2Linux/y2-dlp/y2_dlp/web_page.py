@@ -7,7 +7,7 @@ INDEX_HTML = r"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#0f1115">
 <title>Add Music · Innioasis Y2</title>
 <style>
@@ -126,6 +126,26 @@ INDEX_HTML = r"""<!doctype html>
   .steps { display: flex; gap: 6px; } .steps span { flex: 1; height: 4px; border-radius: 2px; background: #262c38; }
   .steps span.on { background: var(--err); }
   button.red { background: #c62f3a; color: #fff; width: 100%; padding: 14px; font-size: 16px; }
+  button.done { background: transparent; color: var(--ok); border: 1px solid var(--ok); }
+  .hint, .album-head .t span { overflow-wrap: anywhere; }
+  .sheet .panel { margin: 12px auto; width: calc(100% - 20px); max-width: 560px; min-width: 0; }
+  .form { grid-template-columns: auto minmax(0, 1fr); }
+  .form input { width: 100%; }
+  /* the phone's Edit Metadata: one column, bigger type */
+  #phone .panel { font-size: 19px; gap: 14px; }
+  #phone strong { font-size: 22px; }
+  #phone .hint { font-size: 15px; }
+  #phone .form { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  #phone .form label { font-size: 16px; margin-top: 8px; }
+  #phone .form input { font-size: 19px; padding: 12px 14px; }
+  #phone .toast { font-size: 17px; text-align: center; }
+  #phone button { font-size: 18px; padding: 12px 18px; }
+  #phone button.icon { padding: 8px 12px; }
+  #phSave { min-width: 60%; padding: 14px 22px; font-size: 20px; }
+  .qrfab { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 30;
+    width: 60px; height: 60px; border-radius: 50%; padding: 0; display: flex; align-items: center; justify-content: center;
+    background: var(--accent); box-shadow: 0 6px 20px rgba(0,0,0,.5); text-decoration: none; }
+  .qrfab svg { width: 30px; height: 30px; }
 </style>
 </head>
 <body>
@@ -245,9 +265,9 @@ INDEX_HTML = r"""<!doctype html>
   </div>
   <div class="form">
     <label for="f_title">Title</label><input type="text" id="f_title">
-    <label for="f_artist">Artist</label><input type="text" id="f_artist">
-    <label for="f_album">Album</label><input type="text" id="f_album">
-    <label for="f_album_artist">Album artist</label><input type="text" id="f_album_artist">
+    <label for="f_artist">Artist</label><input type="text" id="f_artist" list="dlArtists" autocomplete="off">
+    <label for="f_album">Album</label><input type="text" id="f_album" list="dlAlbums" autocomplete="off">
+    <label for="f_album_artist">Album artist</label><input type="text" id="f_album_artist" list="dlArtists" autocomplete="off">
     <label for="f_year">Year</label><input type="text" id="f_year" inputmode="numeric">
     <label for="f_genre">Genre</label><input type="text" id="f_genre">
     <label for="f_track_no">Track</label><input type="text" id="f_track_no" placeholder="3 or 3/12">
@@ -264,16 +284,51 @@ INDEX_HTML = r"""<!doctype html>
   <div class="toast" id="phToast"></div>
 </div></div>
 
+<a class="qrfab" id="qrFab" href="#" aria-label="Scan a QR code"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M7 12h10"/></svg></a>
+<input type="file" id="qrCam" accept="image/*" capture="environment" style="display:none">
+<datalist id="dlArtists"></datalist><datalist id="dlAlbums"></datalist>
+
 <script>
 const $ = (id) => document.getElementById(id);
 const say = (el, msg, err=false) => { $(el).textContent = msg; $(el).style.color = err ? "var(--err)" : "var(--ok)"; };
 const toast = (msg, err=false) => say("toast", msg, err);
-async function api(path, body) {
-  const res = await fetch(path, body ? {
-    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)
-  } : undefined);
-  return res.json();
+async function api(path, body, ms=0) {
+  const ctl = ms ? new AbortController() : null, timer = ms ? setTimeout(() => ctl.abort(), ms) : 0;
+  try {
+    const res = await fetch(path, Object.assign(body ? {
+      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)
+    } : {}, ctl ? {signal: ctl.signal} : {}));
+    return await res.json();
+  } finally { clearTimeout(timer); }
 }
+// A failed or hung request says so instead of leaving a button stuck.
+async function safeApi(path, body, ms=90000) {
+  try { return await api(path, body, ms); }
+  catch (e) { return {ok: false, error: e && e.name === "AbortError" ? "The Y2 took too long to answer; try again" : "Could not reach the Y2; try again"}; }
+}
+// Artist and album names already in the library, offered as you type.
+let namesLoaded = false;
+async function loadNames() {
+  if (namesLoaded) return;
+  const r = await safeApi("/api/library?q=", undefined, 30000);
+  if (!r.ok) return;
+  namesLoaded = true;
+  const artists = new Set(), albums = new Set();
+  r.artists.forEach((a) => { if (a.name) artists.add(a.name);
+    a.albums.forEach((b) => { if (b.name) albums.add(b.name);
+      b.songs.forEach((s) => { if (s.artist) artists.add(s.artist); }); }); });
+  const opts = (set) => [...set].sort((x, y) => x.localeCompare(y)).map((v) => `<option value="${esc(v)}">`).join("");
+  $("dlArtists").innerHTML = opts(artists); $("dlAlbums").innerHTML = opts(albums);
+}
+const LIST_FOR = {artist: "dlArtists", album_artist: "dlArtists", album: "dlAlbums"};
+const typing = () => { const a = document.activeElement; return a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA"); };
+// Scan: the phone's camera (its own app reads QR codes), else a photo.
+$("qrFab").onclick = (e) => {
+  e.preventDefault();
+  if (/Android/i.test(navigator.userAgent)) {
+    location.href = "intent:#Intent;action=android.media.action.STILL_IMAGE_CAMERA;end";
+  } else $("qrCam").click();
+};
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
@@ -351,8 +406,11 @@ function setMode(m) {
 $("modeAudio").onclick = () => setMode("audio");
 $("modeVideo").onclick = () => setMode("video");
 setMode(mode);
-window.addResult = async (url, title, channel) => {
-  const r = await api("/api/enqueue", {url, title, channel, mode});
+window.addResult = async (btn, url, title, channel) => {
+  btn.disabled = true;
+  const r = await safeApi("/api/enqueue", {url, title, channel, mode});
+  if (r.ok) { btn.innerHTML = "&#10003; Queued"; btn.classList.add("done"); }
+  else btn.disabled = false;
   toast(r.ok ? "Queued: " + title : (r.error || "Failed"), !r.ok); refresh();
 };
 $("addBtn").onclick = async () => {
@@ -371,7 +429,7 @@ $("searchBtn").onclick = async () => {
     $("searchCard").style.display = "grid";
     $("results").innerHTML = list.length ? list.map((x) => `<div class="item"><div class="title">${esc(x.title)}</div>
       <div class="meta"><span>${esc(x.channel)} · ${esc(x.duration_str)}</span>
-      <button onclick='addResult(${esc(JSON.stringify(x.url))},${esc(JSON.stringify(x.title))},${esc(JSON.stringify(x.channel))})'>+ Queue</button></div></div>`).join("")
+      <button onclick='addResult(this,${esc(JSON.stringify(x.url))},${esc(JSON.stringify(x.title))},${esc(JSON.stringify(x.channel))})'>+ Queue</button></div></div>`).join("")
       : '<span class="pill">No results.</span>';
     toast("Found " + list.length + " results");
   } finally { $("searchBtn").disabled = false; }
@@ -492,7 +550,7 @@ window.editSong = async (ai, bi, si) => {
   const r = await api("/api/tags?path=" + encodeURIComponent(s.path));
   const t = r.ok ? r.tags : s;
   FIELDS.forEach((f) => { $("f_" + f).value = f === "track_no" ? (t.track_no ? t.track_no + (t.track_count ? "/" + t.track_count : "") : "") : (t[f] || ""); });
-  $("editor").classList.add("on");
+  $("editor").classList.add("on"); loadNames();
 };
 const closeEd = () => $("editor").classList.remove("on");
 $("edClose").onclick = closeEd; $("edCancel").onclick = closeEd;
@@ -532,7 +590,7 @@ $("edSave").onclick = async () => {
   if (edArt) body.art_base64 = edArt; else if (edArtUrl) body.art_url = edArtUrl;
   $("edSave").disabled = true; say("edToast", "Saving...");
   try {
-    const r = await api("/api/tags", body);
+    const r = await safeApi("/api/tags", body);
     if (!r.ok) { say("edToast", r.error || "Save failed", true); return; }
     say("edToast", "Saved"); closeEd(); say("libToast", "Saved; the Y2 is rescanning");
     loadLibrary(true);
@@ -578,7 +636,7 @@ $("npVol").onchange = () => { volDrag = false; transport("volume", Number($("npV
 
 // ---------------------------------------------------------------- start
 refresh();
-setInterval(() => { if (tab === "download") refresh(); }, 1500);
+setInterval(() => { if (tab === "download" && !typing()) refresh(); }, 1500);
 setInterval(() => { if (tab === "now" && !document.hidden) refreshNow(); }, 2000);
 setInterval(() => { if (tab === "now") paintTime(); }, 250);
 const start = location.hash.slice(1);
@@ -609,13 +667,14 @@ function phEdit() {
   const t = phSong;
   const val = (f) => f === "track_no" ? (t.track_no ? t.track_no + (t.track_count ? "/" + t.track_count : "") : "") : (t[f] || "");
   $("phBody").innerHTML = phSummary() + `<div class="form">${PH_FIELDS.map(([f, label]) =>
-    `<label for="p_${f}">${label}</label><input type="text" id="p_${f}" value="${esc(val(f))}">`).join("")}</div>
-    <div class="row" style="justify-content:flex-end"><button id="phSave">Save</button></div>`;
+    `<label for="p_${f}">${label}</label><input type="text" id="p_${f}" value="${esc(val(f))}" autocomplete="off"${LIST_FOR[f] ? ` list="${LIST_FOR[f]}"` : ""}${f === "year" || f === "track_no" ? ' inputmode="numeric"' : ""}>`).join("")}</div>
+    <div class="row" style="justify-content:center"><button id="phSave">Save</button></div>`;
+  loadNames();
   $("phSave").onclick = async () => {
     const body = {token: phToken};
     PH_FIELDS.forEach(([f]) => { body[f] = $("p_" + f).value; });
     $("phSave").disabled = true; say("phToast", "Saving...");
-    const r = await api("/api/phone/edit", body);
+    const r = await safeApi("/api/phone/edit", body);
     if (!r.ok) { $("phSave").disabled = false; say("phToast", r.error || "Save failed", true); return; }
     phDone("Saved.");
   };
@@ -641,7 +700,7 @@ function phDelete(step) {
     $("phNo").onclick = phCancel;
     $("phGo").onclick = async () => {
       $("phGo").disabled = true; say("phToast", "Deleting...");
-      const r = await api("/api/phone/delete", {token: phToken, summary: true, typed: "DELETE", final: true});
+      const r = await safeApi("/api/phone/delete", {token: phToken, summary: true, typed: "DELETE", final: true});
       if (!r.ok) { $("phGo").disabled = false; say("phToast", r.error || "Delete failed", true); return; }
       phDone("Deleted.");
     };
