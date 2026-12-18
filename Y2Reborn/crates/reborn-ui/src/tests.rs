@@ -8372,7 +8372,7 @@ fn now_playing_names_each_place_music_is_played_from() {
 fn every_menu_lists_its_shared_actions_in_one_order() {
     // 8.36: play it, queue it, what this place changes, keep it, go to it,
     // then many songs at once; the same everywhere.
-    const ORDER: [&str; 13] = [
+    const ORDER: [&str; 15] = [
         "Play",
         "Shuffle",
         "Shuffle Albums",
@@ -8386,6 +8386,8 @@ fn every_menu_lists_its_shared_actions_in_one_order() {
         "Go to Album",
         "Go to Artist",
         "Select Songs…",
+        "Edit Metadata",
+        "Delete Track",
     ];
     let in_order = |menu: &[String], place: &str| {
         let ranks: Vec<usize> = menu
@@ -8407,7 +8409,9 @@ fn every_menu_lists_its_shared_actions_in_one_order() {
             "Add to Playlist…",
             "Go to Album",
             "Go to Artist",
-            "Select Songs…"
+            "Select Songs…",
+            "Edit Metadata",
+            "Delete Track"
         ]
     );
     // Up Next: a song to come, then the song playing.
@@ -10481,4 +10485,124 @@ fn favorites_rows_carry_a_heart() {
         Some(Icon::Heart)
     );
     assert_eq!(favorite_icon("play_next", "Play Next"), None);
+}
+
+/// Opens a song's hold menu in Songs and picks `menu_key`.
+fn song_menu(ui: &mut Ui, m: &mut AppModel, key: &str, menu_key: &str) -> Effect {
+    m.screen = Screen::Tracks;
+    m.navigation.filter.clear();
+    let tracks = m.library.tracks.clone();
+    m.navigation.focus = ui
+        .rows(m, &tracks)
+        .iter()
+        .position(|r| r.key == key)
+        .unwrap();
+    menu_select(ui, m, menu_key)
+}
+
+#[test]
+fn edit_metadata_and_delete_track_show_a_qr_code_that_closes_when_the_phone_is_done() {
+    use reborn_core::y2_dlp::Y2DlpRequest;
+    use std::time::{Duration, Instant};
+    let mut ui = Ui::default();
+    let mut m = app(Screen::Tracks);
+    let effect = song_menu(&mut ui, &mut m, "track:5", "phone_delete");
+    assert_eq!(
+        effect,
+        Effect::Y2Dlp(Y2DlpRequest::IssueToken {
+            path: "/data/music/album1/song5.flac".into(),
+            delete: true,
+        })
+    );
+    assert_eq!(m.navigation.modal, Some(Modal::PhoneQr));
+    assert!(ui
+        .phone
+        .as_ref()
+        .is_some_and(|p| p.delete && p.title == "Song 5"));
+    // Waiting for the code, then the code: either way it draws.
+    assert!(!ui.draw(&m, &m.library.tracks, false).is_empty());
+    ui.phone_token(Ok((
+        "tok123".into(),
+        "http://192.168.1.20:8080/?delete=tok123".into(),
+    )));
+    assert_eq!(ui.phone.as_ref().unwrap().token.as_deref(), Some("tok123"));
+    assert!(!ui.draw(&m, &m.library.tracks, false).is_empty());
+    // Another code's done event changes nothing.
+    assert!(!ui.phone_done(&m, "other"));
+    let now = Instant::now();
+    assert!(!ui.phone_tick(&mut m, now));
+    assert!(ui.phone_done(&m, "tok123"));
+    assert!(
+        !ui.draw(&m, &m.library.tracks, false).is_empty(),
+        "Done on phone"
+    );
+    assert!(!ui.phone_tick(&mut m, now), "Done shows for 2 s");
+    assert_eq!(m.navigation.modal, Some(Modal::PhoneQr));
+    assert!(ui.phone_tick(&mut m, now + Duration::from_secs(3)));
+    assert_eq!(m.navigation.modal, None);
+    assert!(ui.phone.is_none());
+    assert!(
+        !ui.phone_done(&m, "tok123"),
+        "closed: nothing to say done on"
+    );
+}
+
+#[test]
+fn the_phone_code_closes_on_back_and_when_its_ten_minutes_run_out() {
+    use reborn_core::y2_dlp::Y2DlpRequest;
+    use std::time::{Duration, Instant};
+    let mut ui = Ui::default();
+    let mut m = app(Screen::Tracks);
+    let effect = song_menu(&mut ui, &mut m, "track:2", "phone_edit");
+    assert!(matches!(
+        effect,
+        Effect::Y2Dlp(Y2DlpRequest::IssueToken { delete: false, .. })
+    ));
+    ui.phone_token(Ok(("t".into(), "http://ip:8080/?edit=t".into())));
+    ui.model_action(&mut m, Action::Back);
+    assert_eq!(m.navigation.modal, None);
+    ui.phone_tick(&mut m, Instant::now());
+    assert!(ui.phone.is_none(), "Back forgets the code");
+    assert!(!ui.phone_done(&m, "t"));
+
+    song_menu(&mut ui, &mut m, "track:2", "phone_edit");
+    ui.phone_token(Err("Connect Wi-Fi to finish this on your phone".into()));
+    assert!(!ui.draw(&m, &m.library.tracks, false).is_empty());
+    let opened = ui.phone.as_ref().unwrap().opened;
+    assert!(!ui.phone_tick(&mut m, opened + Duration::from_secs(599)));
+    assert!(ui.phone_tick(&mut m, opened + crate::phone_qr::PHONE_TTL));
+    assert_eq!(m.navigation.modal, None);
+
+    // Select on its one row, Close, closes it too.
+    song_menu(&mut ui, &mut m, "track:2", "phone_edit");
+    assert_eq!(ui.model_action(&mut m, Action::Select), Effect::None);
+    assert_eq!(m.navigation.modal, None);
+    assert!(ui.phone.is_none());
+}
+
+#[test]
+fn only_songs_on_the_card_have_edit_metadata_and_delete_track() {
+    let mut ui = Ui::default();
+    let mut m = app(Screen::Tracks);
+    let tracks = m.library.tracks.clone();
+    m.navigation.focus = ui
+        .rows(&m, &tracks)
+        .iter()
+        .position(|r| r.key == "track:1")
+        .unwrap();
+    ui.model_action(&mut m, Action::ContextMenu);
+    let keys: Vec<_> = ui
+        .modal_rows_public(&m, &tracks)
+        .into_iter()
+        .map(|r| r.key)
+        .collect();
+    let n = keys.len();
+    assert_eq!(&keys[n - 2..], ["phone_edit", "phone_delete"]);
+    ui.model_action(&mut m, Action::Back);
+    // A film is no song: it has neither.
+    m.library.tracks[1].codec = "h264/aac".into();
+    assert!(!ui
+        .context_rows(&m, &m.library.tracks)
+        .iter()
+        .any(|r| r.key.starts_with("phone_")));
 }

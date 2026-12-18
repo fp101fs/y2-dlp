@@ -19,6 +19,13 @@ built on (`1.0.0-beta.9.3.70`).
   (HEVC, AV1) shows "Not playable on the Y2" in the queue and is removed.
   The web page has an Audio / Video toggle (`?mode=video` preselects it);
   `enqueue` takes `"mode": "video"`.
+- **Edit Metadata and Delete Track** in a song's hold menu: each shows a
+  QR code that finishes the job on the phone. The code carries a one-time
+  token for that file (10 minutes, works once; IPC `issue_token`). Edit
+  opens a form filled with the song's tags; Delete asks three times (the
+  song, "type DELETE", a red Delete Forever) and removes the file with its
+  own lyrics and cover beside it. Reborn then rescans, and the code reads
+  "Done on phone" for 2 s and closes (control op `phone_done`).
 
 ## 0.2.9
 

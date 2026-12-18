@@ -35,6 +35,12 @@ pub enum Y2DlpRequest {
     SetFormat(String),
     SetOutputDir(String),
     UpdateYtDlp,
+    /// A one-time phone address for a song's Edit Metadata (or, with `delete`,
+    /// Delete Track): the hold menu shows it as a QR code.
+    IssueToken {
+        path: String,
+        delete: bool,
+    },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -162,6 +168,11 @@ pub struct Y2DlpIpcResponse {
     pub status: Option<Y2DlpStatus>,
     #[serde(default)]
     pub results: Vec<Y2DlpSearchResult>,
+    /// `issue_token`: the one-time token and the companion address that carries it.
+    #[serde(default)]
+    pub token: String,
+    #[serde(default)]
+    pub url: String,
 }
 
 /// Cycle to the next supported audio format (`m4a` -> `opus` -> `mp3` -> `m4a`).

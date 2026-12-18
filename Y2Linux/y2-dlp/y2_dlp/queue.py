@@ -27,6 +27,7 @@ from .runner import (
     unplayable_reason,
 )
 from .sdcard import READ_ONLY_MESSAGE, WriteWindow, short_write
+from .tokens import TokenStore
 from .workload import WorkloadLease
 
 MAX_HISTORY_ITEMS = 50
@@ -155,6 +156,8 @@ class DownloadManager:
         self._clock = clock
         self._ip_lock = threading.Lock()
         self._ip_cache: tuple[float, str] | None = None
+        # A song's Edit Metadata / Delete Track from Reborn's hold menu (shared with the web page).
+        self.tokens = TokenStore(clock=clock)
 
         self._lock = threading.Lock()
         self._cond = threading.Condition(self._lock)

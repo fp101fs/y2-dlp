@@ -9,6 +9,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from .library import Library
 from .queue import DownloadManager
 
 
@@ -59,12 +60,28 @@ def handle_command(manager: DownloadManager, req: dict[str, Any]) -> dict[str, A
                 online_tags=online_tags,
             )
             return {"ok": True, "config": cfg}
+        if cmd == "issue_token":
+            return issue_token(manager, req)
         if cmd == "update_yt_dlp":
             ok, msg = manager.trigger_update()
             return {"ok": ok, "message": msg}
         return {"ok": False, "error": f"Unknown command: {cmd}"}
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": str(exc)}
+
+
+def issue_token(manager: DownloadManager, req: dict[str, Any]) -> dict[str, Any]:
+    """A one-time phone address for a song's Edit Metadata or Delete Track
+    (Reborn shows it as a QR code): `{"path", "action": "edit"|"delete"}`."""
+    path = str(req.get("path") or "")
+    action = str(req.get("action") or "")
+    Library().check(path)  # inside the library, and there
+    ip = manager.wifi_ip()
+    if not ip:
+        return {"ok": False, "error": "Connect Wi-Fi to finish this on your phone"}
+    ticket = manager.tokens.issue(path, action)
+    url = f"http://{ip}:{manager.cfg.listen_port}/?{action}={ticket.token}"
+    return {"ok": True, "token": ticket.token, "url": url}
 
 
 class IpcServer:

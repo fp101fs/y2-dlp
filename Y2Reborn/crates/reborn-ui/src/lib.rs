@@ -28,6 +28,7 @@ mod motion;
 pub mod pages;
 mod play_options;
 pub mod playlist_index;
+pub mod phone_qr;
 mod playlists_ui;
 pub mod qr;
 mod quick_menu;
@@ -496,6 +497,8 @@ pub struct Ui {
     pub lastfm: LastFmView,
     pub share: ShareView,
     pub y2_dlp: Y2DlpView,
+    /// A song's Edit Metadata / Delete Track while its QR code shows (`Modal::PhoneQr`).
+    pub phone: Option<phone_qr::PhoneTask>,
     pub pairing: Option<String>,
     pub pairing_focus: usize,
     /// The Brightness card follows the wheel until Select or Back.

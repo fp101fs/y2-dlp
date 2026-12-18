@@ -739,6 +739,8 @@ pub enum Modal {
     PlaylistPicker,
     /// Held Power: brightness, the radios, the sleep timer, Restart and Power Off (Y2Linux #85).
     QuickMenu,
+    /// A song's Edit Metadata or Delete Track: a QR code that finishes it on the phone.
+    PhoneQr,
 }
 
 /// The fields of the date and time set by hand, in the order shown.

@@ -86,6 +86,12 @@ def scan(socket_path: str | None = None) -> Any:
     return call({"op": "scan"}, socket_path)
 
 
+def phone_done(token: str, socket_path: str | None = None) -> Any:
+    """The phone finished a song's Edit Metadata / Delete Track: Reborn closes
+    the QR code it shows for `token` ("Done on phone")."""
+    return call({"op": "phone_done", "token": str(token)}, socket_path)
+
+
 def now_playing(socket_path: str | None = None) -> dict[str, Any]:
     """What the Now Playing remote shows, flattened from Reborn's status."""
     st = status(socket_path)

@@ -28,6 +28,8 @@ pub(crate) enum Y2DlpReply {
     Status(Result<Y2DlpStatus, String>),
     Search(Result<Vec<Y2DlpSearchResult>, String>),
     Notice(String),
+    /// `issue_token`: the token and its phone address, for the hold menu's QR code.
+    Token(Result<(String, String), String>),
 }
 
 pub(crate) struct Y2DlpWorker {
@@ -102,6 +104,21 @@ impl Runner {
                             let _ = tx.send(Y2DlpReply::Search(res));
                         });
                 }
+                Y2DlpRequest::IssueToken { path, delete } => {
+                    let payload = json!({
+                        "cmd": "issue_token",
+                        "path": path,
+                        "action": if delete { "delete" } else { "edit" },
+                    });
+                    let res = ipc_call(payload, CONTROL_TIMEOUT).and_then(|r| {
+                        if r.ok && !r.token.is_empty() && !r.url.is_empty() {
+                            Ok((r.token, r.url))
+                        } else {
+                            Err(non_empty(r.error, "No code from the downloader"))
+                        }
+                    });
+                    let _ = self.tx.send(Y2DlpReply::Token(res));
+                }
                 other => {
                     let (payload, notice_label) = match other {
                         Y2DlpRequest::Enqueue {
@@ -134,7 +151,9 @@ impl Runner {
                         Y2DlpRequest::UpdateYtDlp => {
                             (json!({"cmd": "update_yt_dlp"}), Some("update"))
                         }
-                        Y2DlpRequest::Refresh | Y2DlpRequest::Search(_) => continue,
+                        Y2DlpRequest::Refresh
+                        | Y2DlpRequest::Search(_)
+                        | Y2DlpRequest::IssueToken { .. } => continue,
                     };
                     match ipc_call(payload, CONTROL_TIMEOUT) {
                         Ok(resp) => {
@@ -237,6 +256,7 @@ impl Runtime {
                 Y2DlpReply::Notice(msg) => {
                     self.ui.flash(msg);
                 }
+                Y2DlpReply::Token(answer) => self.ui.phone_token(answer),
             }
         }
         if changed {

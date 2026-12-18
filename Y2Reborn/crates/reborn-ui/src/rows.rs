@@ -372,6 +372,14 @@ impl Ui {
             if Self::selects(m.screen) {
                 rows.push(Item::new("Select Songs…", "select_songs"));
             }
+            // Finished on the phone through the companion page (a QR code).
+            if tracks
+                .get(index)
+                .is_some_and(|t| t.is_music() && !t.is_radio())
+            {
+                rows.push(Item::new("Edit Metadata", "phone_edit"));
+                rows.push(Item::new("Delete Track", "phone_delete"));
+            }
             return rows;
         }
         // An album, artist, genre or folder row, the search's Play All.
@@ -500,6 +508,7 @@ impl Ui {
                 .map(|gain| Item::new(format!("{gain:+} dB"), format!("eq_gain:{gain}")))
                 .collect(),
             Some(Modal::BookSpeed) => vec![],
+            Some(Modal::PhoneQr) => self.phone_rows(),
             Some(Modal::DateField(field)) => date_time::picker(self, m, field).0,
             Some(Modal::SleepTimer) => {
                 use reborn_core::SleepChoice;
@@ -616,6 +625,14 @@ impl Ui {
             ),
             Some(Modal::Confirm(action)) => confirm_copy(action),
             Some(Modal::PlaylistPicker) => ("Add to Playlist", "Songs are added at the end."),
+            Some(Modal::PhoneQr) => (
+                if self.phone.as_ref().is_some_and(|p| p.delete) {
+                    "Delete Track"
+                } else {
+                    "Edit Metadata"
+                },
+                "Finish on your phone.",
+            ),
             Some(Modal::ContextMenu) => {
                 let key = m.navigation.context_key.as_deref();
                 let named = match m.screen {

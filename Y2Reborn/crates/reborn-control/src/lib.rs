@@ -95,6 +95,11 @@ pub enum Command {
     Jack {
         plugged: Option<bool>,
     },
+    /// The companion page finished a song's Edit Metadata / Delete Track: the
+    /// QR code shown for this token says "Done on phone" and closes.
+    PhoneDone {
+        token: String,
+    },
 }
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -230,6 +235,9 @@ pub fn parse(bytes: &[u8]) -> Result<Request, String> {
         } if !(1..=15).contains(s) => return Err("test duration 1..15 seconds".into()),
         Command::Logs { last, .. } | Command::Events { last } if *last > 512 => {
             return Err("event limit 512".into())
+        }
+        Command::PhoneDone { token } if token.is_empty() || token.len() > 64 => {
+            return Err("token of 1..64 characters".into())
         }
         _ => {}
     }
@@ -462,6 +470,18 @@ mod tests {
             r.command,
             Command::Playback { action: PlaybackAction::PlayPath(ref p) } if p == SONG
         ));
+    }
+    #[test]
+    fn the_companion_says_a_phone_code_is_done() {
+        let request = |token: &str| {
+            let command = json!({"op": "phone_done", "token": token});
+            json!({"version": 1, "id": 4, "command": command})
+        };
+        let r = parse(&serde_json::to_vec(&request("abc123")).unwrap()).unwrap();
+        assert!(matches!(r.command, Command::PhoneDone { ref token } if token == "abc123"));
+        for bad in ["", &"x".repeat(65)] {
+            assert!(parse(&serde_json::to_vec(&request(bad)).unwrap()).is_err());
+        }
     }
     #[test]
     fn malformed_and_no_exec() {

@@ -29,6 +29,8 @@ ROOT_SKIP_DIRS = {"y2-dlp"}
 GENERIC_FOLDERS = {"music", "songs", "downloads", "y2-dlp", "sd", "internal", "audio"}
 WALK_TTL = 20.0
 MAX_ART = 4 * 1024 * 1024
+# A song's own files beside it (same name): lyrics and a per-song cover.
+SIDECAR_EXTS = (".lrc", ".jpg", ".jpeg", ".png", ".webp")
 
 
 def library_roots() -> list[str]:
@@ -179,6 +181,18 @@ def audio_paths(roots: Iterable[str]) -> list[str]:
     return out
 
 
+def sidecar_paths(path: str) -> list[str]:
+    """Files beside a song that belong to it alone: `<name>.lrc`, `<name>.jpg` and so on."""
+    folder, name = os.path.split(path)
+    stem = os.path.splitext(name)[0]
+    try:
+        names = os.listdir(folder or ".")
+    except OSError:
+        return []
+    return [os.path.join(folder, n) for n in names
+            if os.path.splitext(n)[0] == stem and os.path.splitext(n)[1].lower() in SIDECAR_EXTS]
+
+
 def inside(path: str, roots: Iterable[str]) -> bool:
     real = os.path.realpath(path)
     return any(real == os.path.realpath(r) or real.startswith(os.path.realpath(r) + os.sep) for r in roots)
@@ -268,6 +282,10 @@ class Library:
             return {"total": total, "free": free, "used": total - free}
         return {"total": 0, "free": 0, "used": 0}
 
+    def check(self, path: str) -> None:
+        """Raise ValueError unless `path` is a song file in the library."""
+        self._check(path)
+
     def _check(self, path: str) -> None:
         if not path or not path.lower().endswith(AUDIO_EXTS) or not inside(path, self.roots):
             raise ValueError("Not a song in the library")
@@ -313,8 +331,9 @@ class Library:
                 window.close()
             self.invalidate()
 
-    def delete(self, paths: list[str]) -> int:
-        """Delete songs (and folders left empty by it). Returns how many."""
+    def delete(self, paths: list[str], sidecars: bool = False) -> int:
+        """Delete songs (and folders left empty by it). Returns how many.
+        With `sidecars`, also the song's own lyrics and cover beside it."""
         for p in paths:
             self._check(p)
 
@@ -323,6 +342,12 @@ class Library:
             for p in paths:
                 os.remove(p)
                 n += 1
+                if sidecars:
+                    for extra in sidecar_paths(p):
+                        try:
+                            os.remove(extra)
+                        except OSError:
+                            pass
                 folder = os.path.dirname(p)
                 # Leave no empty album/artist folders behind (never a root).
                 while folder and not any(os.path.realpath(folder) == os.path.realpath(r) for r in self.roots):

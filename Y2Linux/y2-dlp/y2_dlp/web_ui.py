@@ -21,6 +21,7 @@ from .workload import WorkloadLease
 
 # A cover upload (base64 JPEG) is the largest body the page sends.
 MAX_BODY = 8 * 1024 * 1024
+PHONE_FIELDS = ("title", "artist", "album", "album_artist", "track_no", "year", "genre")
 PLAYBACK_ACTIONS = ("pause", "resume", "next", "previous", "seek", "volume")
 
 
@@ -89,6 +90,44 @@ class Api:
         self._rescan_quietly()
         return {"ok": True, "deleted": n}
 
+    # -- a song's Edit Metadata / Delete Track from the Y2's QR code ---------
+    def _phone_done(self, token: str) -> None:
+        """The Y2 rescans and closes its QR code ("Done on phone")."""
+        self._rescan_quietly()
+        try:
+            self.reborn.phone_done(token)
+        except Exception:  # noqa: BLE001 - the Y2's code closes by itself in 10 minutes
+            pass
+
+    def phone(self, query: dict[str, list[str]]) -> dict[str, Any]:
+        ticket = self.manager.tokens.get((query.get("t") or [""])[0])
+        song = self.library.song(ticket.path)
+        return {"ok": True, "action": ticket.action, "tags": song.public()}
+
+    def phone_edit(self, body: dict[str, Any]) -> dict[str, Any]:
+        token = str(body.get("token") or "")
+        ticket = self.manager.tokens.get(token, "edit")
+        fields = {k: body[k] for k in PHONE_FIELDS if k in body}
+        song = self.library.write_tags(ticket.path, fields)
+        self.manager.tokens.use(token, "edit")
+        self._phone_done(token)
+        return {"ok": True, "tags": song.public()}
+
+    def phone_delete(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Deletes only after all three: the summary seen, DELETE typed, the red button."""
+        token = str(body.get("token") or "")
+        ticket = self.manager.tokens.get(token, "delete")
+        if body.get("summary") is not True:
+            raise ValueError("Look over the song first")
+        if str(body.get("typed") or "") != "DELETE":
+            raise ValueError("Type DELETE to go on")
+        if body.get("final") is not True:
+            raise ValueError("Press Delete Forever to finish")
+        self.library.delete([ticket.path], sidecars=True)
+        self.manager.tokens.use(token, "delete")
+        self._phone_done(token)
+        return {"ok": True}
+
     def tags(self, query: dict[str, list[str]]) -> dict[str, Any]:
         song = self.library.song((query.get("path") or [""])[0])
         return {"ok": True, "tags": song.public()}
@@ -142,6 +181,7 @@ class Api:
             "/api/now": self.now,
             "/api/library": lambda: self.library_list(query),
             "/api/tags": lambda: self.tags(query),
+            "/api/phone": lambda: self.phone(query),
         }
         fn = table.get(route)
         return None if fn is None else guarded(fn)
@@ -156,6 +196,8 @@ class Api:
             "/api/lookup": lambda: self.lookup(body),
             "/api/expand": lambda: self.expand(body),
             "/api/enqueue_many": lambda: self.enqueue_many(body),
+            "/api/phone/edit": lambda: self.phone_edit(body),
+            "/api/phone/delete": lambda: self.phone_delete(body),
         }
         fn = table.get(route)
         return None if fn is None else guarded(fn)

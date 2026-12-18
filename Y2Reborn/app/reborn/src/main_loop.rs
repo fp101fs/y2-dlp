@@ -1235,7 +1235,11 @@ impl MainLoop {
         rt.wifi_idle_tick();
         rt.bluetooth_idle_tick();
         self.log.heartbeat("ui", 10);
-        if rt.ui.observe(&rt.model) | rt.ui.expire_notice() | rt.ui.animating() {
+        if rt.ui.observe(&rt.model)
+            | rt.ui.expire_notice()
+            | rt.ui.animating()
+            | rt.ui.phone_tick(&mut rt.model, Instant::now())
+        {
             rt.dirty.mark_render();
         }
         // #28: a computer connecting ticks with its message (it lights the
@@ -1892,6 +1896,11 @@ impl MainLoop {
                     Ok(json!({"headphones":rt.headphones,"pending":rt.jack_pending,
                             "speaker_active":rt.model.speaker_active,"speaker":rt.model.settings.speaker,
                             "playback":rt.model.playback,"output":rt.model.output}))
+                }
+                Command::PhoneDone { token } => {
+                    let closed = rt.ui.phone_done(&rt.model, &token);
+                    rt.dirty.mark_render();
+                    Ok(json!({ "shown": closed }))
                 }
                 Command::Action { action } => {
                     // As the router would hand it over (device tests).

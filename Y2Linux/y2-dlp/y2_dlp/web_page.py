@@ -122,6 +122,10 @@ INDEX_HTML = r"""<!doctype html>
   .cands .c img { width: 44px; height: 44px; border-radius: 6px; }
   .cands .c .t { flex: 1; min-width: 0; font-size: 13px; }
   .cands .c .t b { display: block; font-size: 14px; }
+  /* a song's Edit / Delete from the Y2's QR code */
+  .steps { display: flex; gap: 6px; } .steps span { flex: 1; height: 4px; border-radius: 2px; background: #262c38; }
+  .steps span.on { background: var(--err); }
+  button.red { background: #c62f3a; color: #fff; width: 100%; padding: 14px; font-size: 16px; }
 </style>
 </head>
 <body>
@@ -251,6 +255,13 @@ INDEX_HTML = r"""<!doctype html>
   <div class="cands" id="edCands"></div>
   <div class="toast" id="edToast"></div>
   <div class="row" style="justify-content:flex-end"><button class="sec" id="edCancel">Cancel</button><button id="edSave">Save</button></div>
+</div></div>
+
+<!-- ============ A SONG'S EDIT / DELETE (QR code on the Y2) ============ -->
+<div class="sheet" id="phone"><div class="panel">
+  <div class="row" style="justify-content:space-between"><strong id="phTitle">On your phone</strong><button class="icon" id="phClose">&#10005;</button></div>
+  <div id="phBody"><span class="pill">Loading...</span></div>
+  <div class="toast" id="phToast"></div>
 </div></div>
 
 <script>
@@ -572,6 +583,81 @@ setInterval(() => { if (tab === "now" && !document.hidden) refreshNow(); }, 2000
 setInterval(() => { if (tab === "now") paintTime(); }, 250);
 const start = location.hash.slice(1);
 if (["download", "library", "now"].includes(start)) show(start);
+
+// ---------------------------------------------------------------- edit / delete from the Y2's QR code
+// The Y2's hold menu opens /?edit=<token> or /?delete=<token>: one song, one use, 10 minutes.
+const PH_FIELDS = [["title", "Title"], ["artist", "Artist"], ["album", "Album"], ["album_artist", "Album artist"],
+  ["track_no", "Track"], ["year", "Year"], ["genre", "Genre"]];
+const phQuery = new URLSearchParams(location.search);
+const phAction = phQuery.get("edit") ? "edit" : phQuery.get("delete") ? "delete" : "";
+const phToken = phQuery.get(phAction) || "";
+let phSong = null;
+function phDone(msg) {
+  $("phBody").innerHTML = `<p><b>${esc(msg)}</b></p><p class="hint">The Y2 has updated its library. You can close this page.</p>`;
+  say("phToast", "");
+  history.replaceState(null, "", location.pathname);
+}
+function phSummary() {
+  const s = phSong;
+  return `<div class="album-head"><div class="cover" style="background-image:url('${artUrl(s.path)}')"></div>
+    <div class="t"><b>${esc(s.title)}</b><span class="hint">${esc(s.artist)}${s.album ? " · " + esc(s.album) : ""}</span></div></div>
+    <div class="hint">${esc(s.path)}</div>`;
+}
+function phSteps(n) { return `<div class="steps">${[1, 2, 3].map((i) => `<span class="${i <= n ? "on" : ""}"></span>`).join("")}</div>`; }
+function phEdit() {
+  $("phTitle").textContent = "Edit Metadata";
+  const t = phSong;
+  const val = (f) => f === "track_no" ? (t.track_no ? t.track_no + (t.track_count ? "/" + t.track_count : "") : "") : (t[f] || "");
+  $("phBody").innerHTML = phSummary() + `<div class="form">${PH_FIELDS.map(([f, label]) =>
+    `<label for="p_${f}">${label}</label><input type="text" id="p_${f}" value="${esc(val(f))}">`).join("")}</div>
+    <div class="row" style="justify-content:flex-end"><button id="phSave">Save</button></div>`;
+  $("phSave").onclick = async () => {
+    const body = {token: phToken};
+    PH_FIELDS.forEach(([f]) => { body[f] = $("p_" + f).value; });
+    $("phSave").disabled = true; say("phToast", "Saving...");
+    const r = await api("/api/phone/edit", body);
+    if (!r.ok) { $("phSave").disabled = false; say("phToast", r.error || "Save failed", true); return; }
+    phDone("Saved.");
+  };
+}
+function phDelete(step) {
+  $("phTitle").textContent = "Delete Track";
+  if (step === 1) {
+    $("phBody").innerHTML = phSteps(1) + phSummary() +
+      `<p>This deletes the song from the Y2's card, with its lyrics and cover files. It cannot be undone.</p>
+      <div class="row" style="justify-content:flex-end"><button class="sec" id="phNo">Keep It</button><button class="danger" id="phNext">Continue</button></div>`;
+    $("phNo").onclick = phCancel; $("phNext").onclick = () => phDelete(2);
+  } else if (step === 2) {
+    $("phBody").innerHTML = phSteps(2) + `<p>Type <b>DELETE</b> to go on.</p>
+      <input type="text" id="phTyped" autocomplete="off" autocapitalize="characters" placeholder="DELETE">
+      <div class="row" style="justify-content:flex-end"><button class="sec" id="phNo">Keep It</button><button class="danger" id="phNext" disabled>Continue</button></div>`;
+    $("phTyped").oninput = () => { $("phNext").disabled = $("phTyped").value !== "DELETE"; };
+    $("phNo").onclick = phCancel; $("phNext").onclick = () => phDelete(3);
+    $("phTyped").focus();
+  } else {
+    $("phBody").innerHTML = phSteps(3) + `<p>Last step: <b>${esc(phSong.title)}</b> will be gone for good.</p>
+      <button class="red" id="phGo">Delete Forever</button>
+      <div class="row" style="justify-content:flex-end"><button class="sec" id="phNo">Keep It</button></div>`;
+    $("phNo").onclick = phCancel;
+    $("phGo").onclick = async () => {
+      $("phGo").disabled = true; say("phToast", "Deleting...");
+      const r = await api("/api/phone/delete", {token: phToken, summary: true, typed: "DELETE", final: true});
+      if (!r.ok) { $("phGo").disabled = false; say("phToast", r.error || "Delete failed", true); return; }
+      phDone("Deleted.");
+    };
+  }
+}
+function phCancel() { $("phone").classList.remove("on"); history.replaceState(null, "", location.pathname); }
+$("phClose").onclick = phCancel;
+async function phOpen() {
+  $("phone").classList.add("on");
+  const r = await api("/api/phone?t=" + encodeURIComponent(phToken));
+  if (!r.ok) { $("phBody").innerHTML = `<p>${esc(r.error || "This code does not work any more.")}</p>`; return; }
+  phSong = r.tags;
+  if (r.action !== phAction) { $("phBody").innerHTML = "<p>This code is for something else.</p>"; return; }
+  if (phAction === "edit") phEdit(); else phDelete(1);
+}
+if (phAction) phOpen();
 </script>
 </body>
 </html>

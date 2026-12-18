@@ -684,6 +684,7 @@ fn modal(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track]) {
         }
         // Their own overlays (`views_quick`), drawn with the other overlays.
         Some(Modal::QuickMenu | Modal::BookSpeed) => {}
+        Some(Modal::PhoneQr) => crate::phone_qr::draw(c, ui, m),
         _ => components::action_sheet(c, &title, &body, &sheet, focus),
     }
 }

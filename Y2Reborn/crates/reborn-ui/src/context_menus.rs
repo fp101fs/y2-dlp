@@ -129,6 +129,7 @@ impl Ui {
                 .unwrap_or_else(|| self.context_action(m, tracks, &key)),
             Some(Modal::PlaylistPicker) => self.picker_action(m, tracks, &key),
             Some(Modal::QuickMenu) => self.quick_menu_action(m, &key),
+            Some(Modal::PhoneQr) => self.phone_close(m),
             None => Effect::None,
         }
     }
@@ -304,6 +305,12 @@ impl Ui {
             if let Some(effect) = self.playlist_context_action(m, tracks, &source_key, menu_key) {
                 return effect;
             }
+        }
+        if let Some(track) = matches!(menu_key, "phone_edit" | "phone_delete")
+            .then(|| track_index.and_then(|i| tracks.get(i)))
+            .flatten()
+        {
+            return self.open_phone(m, track, menu_key == "phone_delete");
         }
         match menu_key {
             "add_playlist" => {

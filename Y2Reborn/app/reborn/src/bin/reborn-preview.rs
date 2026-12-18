@@ -1382,6 +1382,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             reborn_core::ConfirmAction::Platform(reborn_core::PlatformTask::InternalStorageSetup),
         ));
     });
+    // A song's Delete Track: the QR code for the phone, then "Done on phone".
+    let phone = |done: bool| reborn_ui::phone_qr::PhoneTask {
+        delete: true,
+        title: "Midnight City".into(),
+        artist: "M83".into(),
+        token: Some("Kq3vX9aB".into()),
+        url: Some("http://192.168.1.20:8080/?delete=Kq3vX9aB".into()),
+        error: None,
+        opened: std::time::Instant::now(),
+        done_at: done.then(std::time::Instant::now),
+    };
+    for (name, done) in [("33-phone-delete-qr", false), ("33-phone-done", true)] {
+        let task = phone(done);
+        case!(name, at(Screen::Tracks, ""), move |ui, m| {
+            ui.phone = Some(task.clone());
+            m.navigation.modal = Some(reborn_core::Modal::PhoneQr);
+        });
+    }
     case!("32-firmware-no-space", at(Screen::Wifi, ""), |_, m| {
         m.platform.snapshot.radio_firmware = reborn_core::platform::RadioFirmware::Missing;
         m.platform.snapshot.firmware_no_space = true;
