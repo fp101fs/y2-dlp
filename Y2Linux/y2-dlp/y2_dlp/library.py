@@ -365,9 +365,20 @@ class Library:
 
         return self._write(change, paths)
 
-    def write_tags(self, path: str, fields: dict[str, Any], art: bytes | None = None) -> Song:
+    @property
+    def opener(self) -> Callable[[str], Any]:
+        return self._opener
+
+    def write(self, change: Callable[[], Any], paths: list[str]) -> Any:
+        """Run `change`, with the card open for writing if a path is on it."""
+        return self._write(change, paths)
+
+    def write_tags(self, path: str, fields: dict[str, Any], art: bytes | None = None,
+                   before: Callable[[], Any] | None = None, also: Iterable[str] = ()) -> Song:
         """Write title, artist, album, album artist, year, genre and track
-        number (and a JPEG cover) into the song."""
+        number (and a JPEG cover) into the song. Only the fields given change.
+        `before` runs first in the same write window (the card is opened for it
+        too when a path in `also` is on it); if it raises, nothing is written."""
         self._check(path)
         if art is not None and (len(art) > MAX_ART or not art.startswith(b"\xff\xd8")):
             raise ValueError("The cover must be a JPEG of at most 4 MB")
@@ -376,13 +387,15 @@ class Library:
             audio = self._opener(path)
             if audio is None:
                 raise ValueError("Unsupported audio file")
+            if before is not None:
+                before()
             if getattr(audio, "tags", None) is None:
                 audio.add_tags()
             apply_tags(audio, fields, art)
             audio.save()
             return read_song(path, self._opener)
 
-        return self._write(change, [path])
+        return self._write(change, [path, *also])
 
 
 # --- tag formats ---------------------------------------------------------------

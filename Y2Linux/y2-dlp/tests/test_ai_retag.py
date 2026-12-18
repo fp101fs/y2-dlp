@@ -9,11 +9,12 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from y2_dlp import ai, ai_retag
-from y2_dlp.library import Song
+from y2_dlp.library import Library, Song
 
 try:
     import mutagen  # noqa: F401
@@ -298,6 +299,135 @@ class RealFileTests(unittest.TestCase):
         self.assertTrue(item["source_description"].startswith("The official video.  x"))
         self.assertEqual(len(item["source_description"]), ai_retag.MAX_DESCRIPTION)
         self.assertIn("length", item)
+
+
+def silent_mp3(path: str, **frames: str) -> None:
+    """A tiny MP3 with the given ID3 text frames (TIT2="...", ...)."""
+    from mutagen import id3
+
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    Path(path).write_bytes((b"\xff\xfb\x90\x64" + b"\x00" * 413) * 4)
+    tags = id3.ID3()
+    for name, text in frames.items():
+        tags.add(getattr(id3, name)(encoding=3, text=[text]))
+    tags.save(path)
+
+
+@unittest.skipUnless(HAVE_MUTAGEN, "needs mutagen")
+class WriteAndUndoTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        env = mock.patch.dict(os.environ, {"Y2_DLP_SDCARD_ROOT": self.root,
+                                           "Y2_DLP_ALLOW_ANY_OUTPUT_DIR": "1"})
+        env.start()
+        self.addCleanup(env.stop)
+        self.windows: list[mock.Mock] = []
+
+        def window() -> mock.Mock:
+            w = mock.Mock()
+            w.open.return_value = (True, "")
+            self.windows.append(w)
+            return w
+
+        self.lib = Library([os.path.join(self.root, "Music")], window_fn=window)
+        self.undo = os.path.join(self.root, "y2-dlp", "ai-undo.jsonl")
+        self.a = os.path.join(self.root, "Music", "RickAstleyVEVO", "Rick Astley - Never (Official Video).mp3")
+        silent_mp3(self.a, TIT2="Rick Astley - Never Gonna Give You Up (Official Video)",
+                   TPE1="RickAstleyVEVO", TDRC="1987-07-27", TRCK="1")
+        self.b = os.path.join(self.root, "Music", "untagged.mp3")
+        silent_mp3(self.b)
+        self.proposed = {"title": "Never Gonna Give You Up", "artist": "Rick Astley",
+                         "album": "Whenever You Need Somebody", "album_artist": "Rick Astley",
+                         "year": "1987", "genre": "Pop", "track_no": "1"}
+
+    def log(self) -> list[dict[str, Any]]:
+        if not os.path.exists(self.undo):
+            return []
+        return [json.loads(line) for line in Path(self.undo).read_text().splitlines()]
+
+    def test_only_changed_fields_are_written_after_the_old_ones_are_logged(self) -> None:
+        run = ai_retag.Run(self.lib, self.undo, run_id="r1", clock=lambda: 100.0)
+        self.assertTrue(run.write(self.a, self.proposed))
+        now = ai_retag.tags_now(self.a)
+        self.assertEqual(now["title"], "Never Gonna Give You Up")
+        self.assertEqual(now["year"], "1987-07-27")  # same year: the full date is kept
+        self.assertEqual(now["track_no"], "1")
+        [rec] = self.log()
+        self.assertEqual(rec["run"], "r1")
+        self.assertEqual(rec["at"], 100)
+        self.assertEqual(rec["old"], {"title": "Rick Astley - Never Gonna Give You Up (Official Video)",
+                                      "artist": "RickAstleyVEVO", "album": "", "album_artist": "",
+                                      "genre": ""})
+        self.assertEqual(set(rec["new"]), set(rec["old"]))
+        self.assertEqual(len(self.windows), 1)  # the log and the song in one window
+        self.windows[0].close.assert_called_once()
+
+    def test_a_song_that_would_not_change_is_skipped(self) -> None:
+        run = ai_retag.Run(self.lib, self.undo)
+        self.assertTrue(run.write(self.a, self.proposed))
+        self.assertFalse(run.write(self.a, {**self.proposed, "track_no": "1/0"}))
+        self.assertEqual(len(self.log()), 1)
+        self.assertEqual(len(self.windows), 1)
+
+    def test_undo_puts_the_last_run_back_and_removes_tags_that_were_not_there(self) -> None:
+        before_a, before_b = ai_retag.tags_now(self.a), ai_retag.tags_now(self.b)
+        first = ai_retag.Run(self.lib, self.undo, run_id="r1")
+        first.write(self.a, self.proposed)
+        second = ai_retag.Run(self.lib, self.undo, run_id="r2")
+        second.write(self.a, {**self.proposed, "genre": "Dance-Pop"})
+        second.write(self.b, {**self.proposed, "track_no": "5/10"})
+        self.assertEqual(ai_retag.undo_last(self.lib, self.undo), {"restored": 2, "skipped": 0, "left": 1})
+        self.assertEqual(ai_retag.tags_now(self.b), before_b)
+        self.assertEqual(ai_retag.tags_now(self.a)["genre"], "Pop")
+        self.assertEqual({r["run"] for r in self.log()}, {"r1"})
+        self.assertEqual(ai_retag.undo_last(self.lib, self.undo), {"restored": 1, "skipped": 0, "left": 0})
+        self.assertEqual(ai_retag.tags_now(self.a), before_a)
+        self.assertEqual(self.lib.song(self.b).title, "untagged")  # named by its file again
+        self.assertEqual(self.log(), [])
+        self.assertEqual(ai_retag.undo_last(self.lib, self.undo), {"restored": 0, "skipped": 0, "left": 0})
+
+    def test_undo_leaves_a_field_changed_since_and_a_song_that_is_gone(self) -> None:
+        run = ai_retag.Run(self.lib, self.undo)
+        run.write(self.a, self.proposed)
+        run.write(self.b, self.proposed)
+        self.lib.write_tags(self.a, {"title": "My Own Title"})
+        os.remove(self.b)
+        self.assertEqual(ai_retag.undo_last(self.lib, self.undo), {"restored": 1, "skipped": 1, "left": 0})
+        now = ai_retag.tags_now(self.a)
+        self.assertEqual(now["title"], "My Own Title")
+        self.assertEqual(now["artist"], "RickAstleyVEVO")
+
+    def test_a_read_only_card_or_a_failed_log_writes_nothing(self) -> None:
+        before = ai_retag.tags_now(self.a)
+        closed = mock.Mock()
+        closed.open.return_value = (False, "microSD is read-only")
+        self.lib._window_fn = lambda: closed
+        with self.assertRaises(PermissionError):
+            ai_retag.Run(self.lib, self.undo).write(self.a, self.proposed)
+        self.lib._window_fn = lambda: mock.Mock(open=mock.Mock(return_value=(True, "")))
+        os.makedirs(self.undo)  # the log can't be opened as a file
+        with self.assertRaises(OSError):
+            ai_retag.Run(self.lib, self.undo).write(self.a, self.proposed)
+        self.assertEqual(ai_retag.tags_now(self.a), before)
+
+    def test_the_log_keeps_the_last_runs_and_survives_a_torn_line(self) -> None:
+        for i in range(ai_retag.KEEP_RUNS + 2):
+            ai_retag.Run(self.lib, self.undo, run_id=f"r{i}").write(self.b, {**self.proposed, "genre": f"G{i}"})
+        runs = [r["run"] for r in self.log()]
+        self.assertEqual(runs, [f"r{i}" for i in range(2, ai_retag.KEEP_RUNS + 2)])
+        with open(self.undo, "a") as f:
+            f.write('{"run": "torn", "pa')
+        self.assertEqual(ai_retag.undo_last(self.lib, self.undo)["restored"], 1)
+        self.assertEqual(ai_retag.tags_now(self.b)["genre"], f"G{ai_retag.KEEP_RUNS}")
+
+    def test_a_path_outside_the_library_is_refused(self) -> None:
+        outside = os.path.join(self.root, "elsewhere.mp3")
+        silent_mp3(outside)
+        with self.assertRaises(ValueError):
+            ai_retag.Run(self.lib, self.undo).write(outside, self.proposed)
+        self.assertEqual(self.log(), [])
 
 
 if __name__ == "__main__":

@@ -35,6 +35,8 @@ class Config:
     video_archive_path: str = f"{DEFAULT_STATE_DIR}/archive-video.txt"
     queue_file: str = f"{DEFAULT_STATE_DIR}/queue.txt"
     config_path: str = f"{DEFAULT_STATE_DIR}/config.json"
+    # The tags AI re-tagging replaced, for undo (y2_dlp/ai_retag.py).
+    ai_undo_path: str = f"{DEFAULT_STATE_DIR}/ai-undo.jsonl"
     status_path: str = f"{DEFAULT_RUN_DIR}/status.json"
     socket_path: str = f"{DEFAULT_RUN_DIR}/control.sock"
     yt_dlp_bin: str = "/usr/bin/yt-dlp"
@@ -135,6 +137,7 @@ class Config:
             cfg.queue_file = os.path.join(env_state, "queue.txt")
             cfg.config_path = os.path.join(env_state, "config.json")
             cfg.video_archive_path = os.path.join(env_state, "archive-video.txt")
+            cfg.ai_undo_path = os.path.join(env_state, "ai-undo.jsonl")
         if env_run := os.environ.get("Y2_DLP_RUN_DIR"):
             cfg.status_path = os.path.join(env_run, "status.json")
             cfg.socket_path = os.path.join(env_run, "control.sock")

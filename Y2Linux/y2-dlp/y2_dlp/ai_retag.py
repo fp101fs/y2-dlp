@@ -12,7 +12,7 @@ None: the song is left as it is.
     from y2_dlp import ai, ai_retag
     tags = ai_retag.propose(ai.Client.from_config(cfg), "/media/sd/Music/x.m4a")
     if tags:
-        library.write_tags(path, tags)     # step 3 adds undo
+        ai_retag.Run(library, cfg.ai_undo_path).write(path, tags)
 
 Batches use the same rules: propose_many() asks about up to BATCH songs a
 request, matches the answers by id, and asks again about a song on its own
@@ -20,6 +20,12 @@ when its answer is missing or fails the checks (not when the AI says it is
 unsure). It yields each song as soon as it is settled, so a job can show
 progress, stop between songs and, after ai.RateLimited, go on later with the
 songs not yet yielded.
+
+Writing: Run.write() changes only the fields that differ from the song's own
+tags (none: the song is skipped) and first appends their old values to the
+undo log (one JSON line per song, inside the same SD write window), so a
+song is never changed without a way back. undo_last() puts back the songs of
+the last run, field by field, unless that field was changed since.
 """
 
 from __future__ import annotations
@@ -28,10 +34,12 @@ import datetime
 import json
 import os
 import re
+import time
+import uuid
 from typing import Any, Callable, Iterator, Sequence
 
 from . import ai
-from .library import Song, _open, read_song
+from .library import Library, Song, _open, _pair, read_song
 from .retag import Tags, read_tags, video_title
 
 # Fields the AI answers, as Library.write_tags takes them (track_no "3/12").
@@ -70,6 +78,20 @@ def _clean(text: Any, limit: int = 300) -> str:
     return _CONTROL.sub(" ", str(text or "")).strip()[:limit]
 
 
+def _track(no: int, count: int) -> str:
+    return "" if not no else f"{no}/{count}" if count else str(no)
+
+
+def _tags_now(song: Song, raw: Tags | None) -> dict[str, str]:
+    """The song's own tags as write_tags fields; "" for each one the file lacks
+    (never the title and artist guessed from the file name)."""
+    if raw is None:
+        return {k: "" for k in FIELDS}
+    return {"title": raw.title, "artist": ", ".join(raw.artists), "album": song.album,
+            "album_artist": song.album_artist, "year": raw.year, "genre": song.genre,
+            "track_no": _track(song.track_no, song.track_count)}
+
+
 def describe(path: str, opener: Callable[[str], Any] = _open) -> tuple[Song, dict[str, Any]]:
     """The song as it is now, and what the AI is told about it."""
     try:
@@ -78,12 +100,9 @@ def describe(path: str, opener: Callable[[str], Any] = _open) -> tuple[Song, dic
         audio = None
     song = read_song(path, lambda _p: audio)
     raw: Tags | None = read_tags(audio) if audio is not None else None
-    tags: dict[str, Any] = {}
+    tags = _tags_now(song, raw)
     if raw is not None:
-        tags = {"title": raw.title, "artist": ", ".join(raw.artists), "album": song.album,
-                "album_artist": song.album_artist, "year": song.year, "genre": song.genre}
-        if song.track_no:
-            tags["track_no"] = f"{song.track_no}/{song.track_count}" if song.track_count else str(song.track_no)
+        tags["year"] = song.year
     info: dict[str, Any] = {
         "tags": {k: _clean(v) for k, v in tags.items() if _clean(v)} or "none",
         "file": video_title(os.path.splitext(os.path.basename(path))[0]),
@@ -235,3 +254,139 @@ def propose_many(client: ai.Client, paths: Sequence[str], opener: Callable[[str]
             except ai.BadAnswer:
                 answer = None
             yield path, validate(answer, song) if answer is not None else None
+
+
+# --- writing and undo ------------------------------------------------------------
+KEEP_RUNS = 5  # runs kept in the undo log
+
+
+def changes(now: dict[str, str], tags: dict[str, str]) -> dict[str, str]:
+    """The fields of `tags` that differ from `now` (a year by its 4 digits,
+    a track number by its numbers)."""
+    out = {}
+    for k in FIELDS:
+        if k not in tags:
+            continue
+        new, old = str(tags[k] or ""), str(now.get(k) or "")
+        if k == "year":
+            same = new[:4] == old[:4]
+        elif k == "track_no":
+            same = _pair(new) == _pair(old)
+        else:
+            same = new == old
+        if not same:
+            out[k] = new
+    return out
+
+
+def tags_now(path: str, opener: Callable[[str], Any] = _open) -> dict[str, str]:
+    """The song's own tags, as write_tags fields ("" for each one it lacks)."""
+    audio = opener(path)
+    return _tags_now(read_song(path, lambda _p: audio), read_tags(audio) if audio is not None else None)
+
+
+def _read_log(undo_path: str) -> list[dict[str, Any]]:
+    try:
+        with open(undo_path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except FileNotFoundError:
+        return []
+    out = []
+    for line in lines:
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue  # a torn last line after a power cut
+        if isinstance(rec, dict) and isinstance(rec.get("old"), dict) and rec.get("path") and rec.get("run"):
+            out.append(rec)
+    return out
+
+
+def _write_log(undo_path: str, records: list[dict[str, Any]]) -> None:
+    os.makedirs(os.path.dirname(undo_path) or ".", exist_ok=True)
+    tmp = undo_path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in records)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, undo_path)
+
+
+class Run:
+    """One re-tagging run: what it changes can be undone together."""
+
+    def __init__(self, library: Library, undo_path: str, run_id: str | None = None,
+                 clock: Callable[[], float] = time.time) -> None:
+        self.library = library
+        self.undo_path = undo_path
+        self.id = run_id or f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
+        self._clock = clock
+        self._started = False
+
+    def write(self, path: str, tags: dict[str, str]) -> bool:
+        """Write the AI's tags into the song. False: nothing would change."""
+        self.library.check(path)
+        now = tags_now(path, self.library.opener)
+        new = changes(now, tags)
+        if not new:
+            return False
+        record = {"run": self.id, "at": int(self._clock()), "path": path,
+                  "old": {k: now.get(k, "") for k in new}, "new": new}
+        self.library.write_tags(path, new, before=lambda: self._log(record), also=[self.undo_path])
+        return True
+
+    def _log(self, record: dict[str, Any]) -> None:
+        if not self._started:
+            # A new run: keep the last KEEP_RUNS - 1 runs before it.
+            records = _read_log(self.undo_path)
+            runs = list(dict.fromkeys(r["run"] for r in records))
+            keep = set(runs[-(KEEP_RUNS - 1):]) if KEEP_RUNS > 1 else set()
+            if len(runs) > len(keep) or len(records) != _count_lines(self.undo_path):
+                _write_log(self.undo_path, [r for r in records if r["run"] in keep])
+            self._started = True
+        os.makedirs(os.path.dirname(self.undo_path) or ".", exist_ok=True)
+        with open(self.undo_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+
+
+def _count_lines(path: str) -> int:
+    try:
+        with open(path, "rb") as f:
+            return sum(1 for _ in f)
+    except FileNotFoundError:
+        return 0
+
+
+def undo_last(library: Library, undo_path: str) -> dict[str, int]:
+    """Put back the tags the last run changed, newest song first. A field
+    changed again since (it no longer holds what the run wrote) is left as
+    it is; so is a song that is gone. The run then leaves the log.
+    Returns {"restored": songs, "skipped": songs, "left": runs still undoable}."""
+    records = _read_log(undo_path)
+    if not records:
+        return {"restored": 0, "skipped": 0, "left": 0}
+    last = records[-1]["run"]
+    mine = [r for r in records if r["run"] == last]
+    restored = skipped = 0
+    for rec in reversed(mine):
+        path = rec["path"]
+        try:
+            library.check(path)
+            now = tags_now(path, library.opener)
+        except Exception:  # noqa: BLE001 - gone or unreadable: nothing to put back
+            skipped += 1
+            continue
+        new = rec.get("new") if isinstance(rec.get("new"), dict) else {}
+        back = {k: str(v or "") for k, v in rec["old"].items()
+                if k in FIELDS and not changes(now, {k: str(new.get(k, ""))})}
+        back = changes(now, back) if back else {}
+        if not back:
+            skipped += 1
+            continue
+        library.write_tags(path, back)
+        restored += 1
+    rest = [r for r in records if r["run"] != last]
+    library.write(lambda: _write_log(undo_path, rest), [undo_path])
+    return {"restored": restored, "skipped": skipped, "left": len({r["run"] for r in rest})}
