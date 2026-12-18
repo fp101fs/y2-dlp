@@ -598,7 +598,7 @@ impl Ui {
                         Self::go(m, Screen::RadioStations, &title);
                         Effect::Radio(RadioRequest::Search(text))
                     }
-                    Purpose::Y2DlpSearch => {
+                    Purpose::Y2DlpSearch { video } => {
                         if text.chars().count() < 2 {
                             self.flash("Type at least two letters");
                             return Effect::None;
@@ -608,7 +608,13 @@ impl Ui {
                         self.y2_dlp.search_results.clear();
                         self.y2_dlp.searching = true;
                         self.y2_dlp.search_error = None;
-                        Self::go(m, Screen::Y2DlpSearch, &text);
+                        // The filter says which search this is (its title); a new one is a new page.
+                        let filter = if video {
+                            format!("video:{text}")
+                        } else {
+                            text.clone()
+                        };
+                        Self::go(m, Screen::Y2DlpSearch, filter);
                         Effect::Y2Dlp(reborn_core::Y2DlpRequest::Search(text))
                     }
                     Purpose::LibrarySearch => {

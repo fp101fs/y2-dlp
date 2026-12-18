@@ -23,6 +23,7 @@ def handle_command(manager: DownloadManager, req: dict[str, Any]) -> dict[str, A
                 url=str(req.get("url") or ""),
                 title=str(req.get("title") or ""),
                 channel=str(req.get("channel") or ""),
+                mode=str(req.get("mode") or "audio"),
             )
             return {"ok": True, "item": item.to_dict()}
         if cmd == "cancel":

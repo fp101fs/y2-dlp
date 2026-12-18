@@ -2914,6 +2914,101 @@ fn select_on_a_finished_download_plays_it() {
     assert_eq!(select(&mut ui, &mut m), Effect::None);
 }
 
+/// Home's Add Audio has Add Video below it; Add Video's screens queue films,
+/// say so in their titles, and its Phone Drop QR opens the web page set to Video.
+#[test]
+fn add_video_sits_below_add_audio_and_queues_films() {
+    use reborn_core::{y2_dlp::Y2DlpSearchResult, Y2DlpRequest};
+    let mut ui = radios();
+    ui.y2_dlp.daemon_online = true;
+    ui.y2_dlp.status.wifi_ip = "10.0.0.5".into();
+    let mut m = app(Screen::Home);
+    let labels: Vec<String> = ui
+        .rows(&m, &library())
+        .into_iter()
+        .map(|r| r.label)
+        .collect();
+    let audio = labels
+        .iter()
+        .position(|l| l == "Add Audio")
+        .expect("Add Audio on Home");
+    assert_eq!(labels[audio + 1], "Add Video");
+    assert!(!labels.iter().any(|l| l == "Add Music"));
+
+    assert_eq!(
+        select_key(&mut ui, &mut m, "y2_dlp_video"),
+        Effect::Y2Dlp(Y2DlpRequest::Refresh)
+    );
+    assert_eq!(m.screen, Screen::Y2Dlp);
+    assert_eq!(crate::screens::screen_title(&m), "Add Video");
+    let hub: Vec<String> = ui
+        .rows(&m, &library())
+        .into_iter()
+        .map(|r| r.label)
+        .collect();
+    assert_eq!(hub[1], "Search for Videos");
+    assert_eq!(
+        ui.y2_dlp.drop_url().as_deref(),
+        Some("http://10.0.0.5:8080/?mode=video")
+    );
+    select_key(&mut ui, &mut m, "y2dlp_search");
+    let kb = ui.keyboard.take().expect("search keyboard");
+    assert_eq!(
+        kb.purpose,
+        crate::keyboard::Purpose::Y2DlpSearch { video: true }
+    );
+
+    ui.y2_dlp.search_results = vec![Y2DlpSearchResult {
+        title: "A Film".into(),
+        url: "https://y/watch?v=f".into(),
+        ..Default::default()
+    }];
+    let mut m = app(Screen::Y2DlpSearch);
+    m.navigation.filter = "video:film".into();
+    assert_eq!(crate::screens::screen_title(&m), "Search for Videos");
+    assert_eq!(
+        select_key(&mut ui, &mut m, "y2dlp_add:0"),
+        Effect::Y2Dlp(Y2DlpRequest::Enqueue {
+            url: "https://y/watch?v=f".into(),
+            title: "A Film".into(),
+            channel: String::new(),
+            video: true,
+        })
+    );
+
+    // A film in the queue says it is one.
+    ui.y2_dlp.status.items = vec![serde_json::from_value(serde_json::json!({
+        "id": "v1", "title": "A Film", "state": "error", "mode": "video",
+        "error": "Not playable on the Y2 (HEVC)",
+    }))
+    .expect("item JSON")];
+    let m = app(Screen::Y2DlpQueue);
+    let queue = ui.rows(&m, &library());
+    assert_eq!(
+        queue[1].secondary,
+        "Video · Failed: Not playable on the Y2 (HEVC)"
+    );
+
+    // Add Audio is the same screens as before.
+    let mut m = app(Screen::Home);
+    select_key(&mut ui, &mut m, "y2_dlp");
+    assert_eq!(crate::screens::screen_title(&m), "Add Audio");
+    assert!(
+        ui.y2_dlp.search_results.is_empty(),
+        "the film results are not songs"
+    );
+    assert_eq!(
+        ui.y2_dlp.drop_url().as_deref(),
+        Some("http://10.0.0.5:8080")
+    );
+    let hub: Vec<String> = ui
+        .rows(&m, &library())
+        .into_iter()
+        .map(|r| r.label)
+        .collect();
+    assert_eq!(hub[1], "Search for Music");
+}
+
 #[test]
 fn a_network_the_player_cannot_join_says_why() {
     // Y2Linux #91: a gym's WPA3 network only said "Unsupported security".

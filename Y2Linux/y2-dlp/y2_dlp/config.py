@@ -11,6 +11,9 @@ from typing import Any
 VALID_FORMATS = ("m4a", "opus", "mp3")
 DEFAULT_SDCARD_ROOT = "/media/sd"
 DEFAULT_OUTPUT_DIR = "/media/sd/Music/y2-dlp"
+# Films go where Reborn lists them as Videos (the scan reads the whole card).
+DEFAULT_VIDEO_DIR = "/media/sd/Videos"
+MODES = ("audio", "video")
 DEFAULT_STATE_DIR = "/media/sd/y2-dlp"
 DEFAULT_RUN_DIR = "/run/y2-dlp"
 # Writable copy on the Y2DATA partition; `yt-dlp -U` cannot replace the
@@ -22,13 +25,17 @@ DATA_YT_DLP_BIN = "/data/y2-dlp/yt-dlp"
 class Config:
     audio_format: str = "m4a"
     output_dir: str = DEFAULT_OUTPUT_DIR
+    video_dir: str = DEFAULT_VIDEO_DIR
     archive_path: str = f"{DEFAULT_STATE_DIR}/archive.txt"
+    # Its own archive, so a song kept as audio can still be fetched as a film.
+    video_archive_path: str = f"{DEFAULT_STATE_DIR}/archive-video.txt"
     queue_file: str = f"{DEFAULT_STATE_DIR}/queue.txt"
     config_path: str = f"{DEFAULT_STATE_DIR}/config.json"
     status_path: str = f"{DEFAULT_RUN_DIR}/status.json"
     socket_path: str = f"{DEFAULT_RUN_DIR}/control.sock"
     yt_dlp_bin: str = "/usr/bin/yt-dlp"
     ffmpeg_bin: str = "/usr/bin/ffmpeg"
+    ffprobe_bin: str = "/usr/bin/ffprobe"
     quickjs_bin: str = "/usr/bin/qjs"
     listen_host: str = "0.0.0.0"
     listen_port: int = 8080
@@ -72,10 +79,17 @@ class Config:
             raise ValueError(f"Unsupported audio format {fmt!r}; choose from {VALID_FORMATS}")
         return fmt
 
+    def validate_mode(self, mode: str) -> str:
+        cleaned = (mode or "audio").strip().lower()
+        if cleaned not in MODES:
+            raise ValueError(f"Unknown mode {cleaned!r}; choose audio or video")
+        return cleaned
+
     def to_public_dict(self) -> dict[str, Any]:
         return {
             "audio_format": self.audio_format,
             "output_dir": self.output_dir,
+            "video_dir": self.video_dir,
             "archive_path": self.archive_path,
             "queue_file": self.queue_file,
             "listen_port": self.listen_port,
@@ -102,17 +116,22 @@ class Config:
             cfg.archive_path = os.path.join(env_state, "archive.txt")
             cfg.queue_file = os.path.join(env_state, "queue.txt")
             cfg.config_path = os.path.join(env_state, "config.json")
+            cfg.video_archive_path = os.path.join(env_state, "archive-video.txt")
         if env_run := os.environ.get("Y2_DLP_RUN_DIR"):
             cfg.status_path = os.path.join(env_run, "status.json")
             cfg.socket_path = os.path.join(env_run, "control.sock")
         if env_out := os.environ.get("Y2_DLP_OUTPUT_DIR"):
             cfg.output_dir = cfg.validate_output_dir(env_out)
+        if env_video := os.environ.get("Y2_DLP_VIDEO_DIR"):
+            cfg.video_dir = cfg.validate_output_dir(env_video)
         if env_bin := os.environ.get("Y2_DLP_BIN"):
             cfg.yt_dlp_bin = env_bin
         elif os.access(DATA_YT_DLP_BIN, os.X_OK):
             cfg.yt_dlp_bin = DATA_YT_DLP_BIN
         if env_ff := os.environ.get("Y2_DLP_FFMPEG"):
             cfg.ffmpeg_bin = env_ff
+        if env_probe := os.environ.get("Y2_DLP_FFPROBE"):
+            cfg.ffprobe_bin = env_probe
         if env_port := os.environ.get("Y2_DLP_PORT"):
             cfg.listen_port = int(env_port)
         if config_path:

@@ -23,6 +23,8 @@ PROGRESS_RE = re.compile(
     r"(?:\s+ETA\s+(?P<eta>\S+))?"
 )
 DEST_RE = re.compile(r"^\[(?:download|ExtractAudio)\]\s+Destination:\s+(?P<path>.+)$")
+# A film's picture and sound arrive as two files that ffmpeg joins (no re-encode).
+MERGER_RE = re.compile(r'^\[Merger\]\s+Merging formats into\s+"(?P<path>.+)"$')
 ARCHIVE_RE = re.compile(r"^\[download\].*has already been recorded in the archive")
 
 # Phases a download moves through, in order. "starting" covers yt-dlp's own
@@ -142,6 +144,11 @@ def parse_progress_line(line: str) -> ProgressUpdate | None:
         if stripped.startswith("[ExtractAudio]"):
             return _phase("converting", "converting", output_path=dest, speed="", eta="")
         return _phase("downloading", "downloading", output_path=dest)
+    if match := MERGER_RE.match(stripped):
+        return _phase(
+            "converting", "finishing", "Joining picture and sound",
+            percent=100.0, speed="", eta="", output_path=match.group("path").strip(),
+        )
     for prefix, detail in FINISHING_DETAILS:
         if stripped.startswith(prefix):
             return _phase("converting", "finishing", detail, percent=100.0, speed="", eta="")
@@ -437,6 +444,67 @@ def get_yt_dlp_version(cfg: Config) -> str:
     return ""
 
 
+# Video mode: H.264 picture at most 480p with AAC sound, joined into an MP4
+# without re-encoding; else one MP4 file that already holds both (format 18).
+VIDEO_FORMAT_SELECTOR = "bv*[vcodec^=avc1][height<=480]+ba[ext=m4a]/b[ext=mp4][height<=480]"
+# Picture codecs Reborn shows (reborn_core Track::video_playable).
+PLAYABLE_VIDEO_CODECS = ("h264", "mpeg4", "h263", "msmpeg4v3", "vp8", "vp9")
+
+
+def build_video_cmd(cfg: Config, url: str) -> list[str]:
+    """Build the yt-dlp command for a film (H.264/AAC, <= 480p) into the Videos folder."""
+    out_dir = cfg.validate_output_dir(cfg.video_dir)
+    cmd = [
+        cfg.yt_dlp_bin,
+        "-f",
+        VIDEO_FORMAT_SELECTOR,
+        "--merge-output-format",
+        "mp4",
+        "--embed-metadata",
+        "--no-playlist",
+        "--newline",
+        "--progress",
+        "--download-archive",
+        cfg.video_archive_path,
+        "-o",
+        os.path.join(out_dir, "%(title)s.%(ext)s"),
+    ]
+    if os.path.isfile(cfg.ffmpeg_bin):
+        cmd.extend(["--ffmpeg-location", cfg.ffmpeg_bin])
+    cmd.extend(_js_runtime_args(cfg))
+    cmd.append(url)
+    return cmd
+
+
+def build_probe_cmd(cfg: Config, path: str) -> list[str]:
+    return [
+        cfg.ffprobe_bin, "-v", "error", "-select_streams", "v:0",
+        "-show_entries", "stream=codec_name", "-of", "default=nw=1:nk=1", path,
+    ]
+
+
+def probe_video_codec(cfg: Config, path: str) -> str | None:
+    """The film's picture codec as FFmpeg names it ("h264"); "" for a file with
+    no picture; None when ffprobe cannot be run (the film is then kept)."""
+    try:
+        proc = subprocess.run(
+            build_probe_cmd(cfg, path), capture_output=True, text=True, timeout=60.0, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if proc.returncode != 0:
+        return None
+    lines = proc.stdout.strip().splitlines()
+    return lines[0].strip().lower() if lines else ""
+
+
+def unplayable_reason(codec: str | None) -> str:
+    """Why the Y2 cannot show a film with this picture codec, or "" if it can."""
+    if codec is None or codec in PLAYABLE_VIDEO_CODECS:
+        return ""
+    return f"Not playable on the Y2 ({codec.upper() or 'no picture'})"
+
+
 def run_download(
     cfg: Config,
     url: str,
@@ -450,7 +518,31 @@ def run_download(
         return 1, f"ERROR: {exc}"
     Path(cfg.output_dir).mkdir(parents=True, exist_ok=True)
     Path(cfg.archive_path).parent.mkdir(parents=True, exist_ok=True)
-    cmd = build_download_cmd(cfg, url)
+    return _stream(cfg, build_download_cmd(cfg, url), on_progress, on_spawn)
+
+
+def run_video_download(
+    cfg: Config,
+    url: str,
+    on_progress: Callable[[ProgressUpdate], None],
+    on_spawn: Callable[[subprocess.Popen[str]], None] | None = None,
+) -> tuple[int, str]:
+    """Download a film into the Videos folder, streaming progress like run_download."""
+    try:
+        cfg.require_sd_mounted()
+    except ValueError as exc:
+        return 1, f"ERROR: {exc}"
+    Path(cfg.video_dir).mkdir(parents=True, exist_ok=True)
+    Path(cfg.video_archive_path).parent.mkdir(parents=True, exist_ok=True)
+    return _stream(cfg, build_video_cmd(cfg, url), on_progress, on_spawn)
+
+
+def _stream(
+    cfg: Config,
+    cmd: list[str],
+    on_progress: Callable[[ProgressUpdate], None],
+    on_spawn: Callable[[subprocess.Popen[str]], None] | None,
+) -> tuple[int, str]:
     proc = subprocess.Popen(
         cmd,
         stdout=subprocess.PIPE,

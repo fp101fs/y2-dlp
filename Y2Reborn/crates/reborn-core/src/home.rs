@@ -12,17 +12,18 @@ pub const HOME_PINNABLE: [(&str, &str); 5] = [
 ];
 /// Home's own places that can be taken off Home, in Home's order: (key,
 /// label). Music stands first, the others after the pinned lists.
-pub const HOME_HIDEABLE: [(&str, &str); 6] = [
+pub const HOME_HIDEABLE: [(&str, &str); 7] = [
     ("music", "Music"),
     ("videos", "Videos"),
     ("playlists", "Playlists"),
     ("radio", "Radio"),
-    ("y2_dlp", "Add Music"),
+    ("y2_dlp", "Add Audio"),
+    ("y2_dlp_video", "Add Video"),
     ("search", "Search"),
 ];
 
 /// Every place Home can show between Now Playing and Settings, in the standard order: (key, label).
-pub const HOME_PLACES: [(&str, &str); 12] = [
+pub const HOME_PLACES: [(&str, &str); 13] = [
     ("music", "Music"),
     ("audiobooks", "Audiobooks"),
     ("videos", "Videos"),
@@ -33,7 +34,8 @@ pub const HOME_PLACES: [(&str, &str); 12] = [
     ("folders", "Folders"),
     ("playlists", "Playlists"),
     ("radio", "Radio"),
-    ("y2_dlp", "Add Music"),
+    ("y2_dlp", "Add Audio"),
+    ("y2_dlp_video", "Add Video"),
     ("search", "Search"),
 ];
 
@@ -73,10 +75,22 @@ pub fn home_shelves(tracks: &[Track]) -> (bool, bool) {
 impl Settings {
     /// Home's places in the listener's order (all of them, shown or not).
     pub fn home_places(&self) -> Vec<(&'static str, &'static str)> {
-        ordered(&HOME_PLACES, &self.home_order, |(key, _)| key)
+        let mut places: Vec<_> = ordered(&HOME_PLACES, &self.home_order, |(key, _)| key)
             .into_iter()
             .copied()
-            .collect()
+            .collect();
+        // Add Video came after the orders saved before it: it stands below Add Audio there.
+        let new =
+            |key: &str| !self.home_order.is_empty() && !self.home_order.iter().any(|k| k == key);
+        if new("y2_dlp_video") {
+            if let (Some(from), Some(audio)) = (
+                places.iter().position(|(k, _)| *k == "y2_dlp_video"),
+                places.iter().position(|(k, _)| *k == "y2_dlp"),
+            ) {
+                places = moved(&places, from, audio + usize::from(audio < from));
+            }
+        }
+        places
     }
     /// Whether a place stands on Home: Audiobooks once the library holds a book (`has_books`),
     /// Videos once it holds a film (`has_videos`) and unless hidden, a Music list once pinned,
@@ -123,11 +137,34 @@ mod tests {
                 "folders",
                 "playlists",
                 "y2_dlp",
+                "y2_dlp_video",
                 "search"
             ]
         );
         assert_eq!(moved(&[1, 2, 3, 4], 0, 2), [2, 3, 1, 4]);
         assert_eq!(moved(&[1, 2, 3, 4], 3, 0), [4, 1, 2, 3]);
+    }
+
+    #[test]
+    fn add_video_stands_below_add_audio_in_an_order_saved_before_it() {
+        let mut s = Settings::default();
+        let labels: Vec<_> = s.home_places().into_iter().map(|(_, l)| l).collect();
+        let audio = labels.iter().position(|l| *l == "Add Audio").unwrap();
+        assert_eq!(labels[audio + 1], "Add Video");
+        assert!(!labels.contains(&"Add Music"));
+        s.home_order = ["y2_dlp", "music", "radio"].map(String::from).to_vec();
+        let keys: Vec<_> = s.home_places().into_iter().map(|(k, _)| k).collect();
+        assert_eq!(keys[..4], ["y2_dlp", "y2_dlp_video", "music", "radio"]);
+        // Once the listener has placed it, it stays where they put it.
+        s.home_order = ["y2_dlp_video", "music", "y2_dlp"]
+            .map(String::from)
+            .to_vec();
+        let keys: Vec<_> = s.home_places().into_iter().map(|(k, _)| k).collect();
+        assert_eq!(keys[..3], ["y2_dlp_video", "music", "y2_dlp"]);
+        assert!(s.home_place_shown("y2_dlp_video", false, false));
+        s.show_on_home("y2_dlp_video", false);
+        assert!(!s.home_place_shown("y2_dlp_video", false, false));
+        assert!(s.home_place_shown("y2_dlp", false, false));
     }
 
     #[test]

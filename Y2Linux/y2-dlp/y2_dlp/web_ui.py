@@ -125,10 +125,12 @@ class Api:
         items = body.get("items")
         if not isinstance(items, list) or not items:
             raise ValueError("Nothing to add")
+        mode = str(body.get("mode") or "audio")
         added = 0
         for it in items[:500]:
             if isinstance(it, dict) and it.get("url"):
-                self.manager.enqueue(str(it["url"]), str(it.get("title") or ""), str(it.get("channel") or ""))
+                self.manager.enqueue(str(it["url"]), str(it.get("title") or ""), str(it.get("channel") or ""),
+                                     mode=str(it.get("mode") or mode))
                 added += 1
         return {"ok": True, "added": added}
 

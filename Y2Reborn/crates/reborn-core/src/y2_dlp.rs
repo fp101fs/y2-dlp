@@ -23,6 +23,8 @@ pub enum Y2DlpRequest {
         url: String,
         title: String,
         channel: String,
+        /// Add Video: a film (H.264, at most 480p) into Videos, not the sound into Music.
+        video: bool,
     },
     Cancel(String),
     Retry(String),
@@ -45,6 +47,9 @@ pub struct Y2DlpItem {
     pub title: String,
     #[serde(default)]
     pub channel: String,
+    /// `audio` or `video` (empty from a daemon that predates Add Video: audio).
+    #[serde(default)]
+    pub mode: String,
     #[serde(default)]
     pub state: String,
     #[serde(default)]

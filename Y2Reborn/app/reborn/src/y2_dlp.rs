@@ -108,12 +108,14 @@ impl Runner {
                             url,
                             title,
                             channel,
+                            video,
                         } => (
                             json!({
                                 "cmd": "enqueue",
                                 "url": url,
                                 "title": title,
                                 "channel": channel,
+                                "mode": if video { "video" } else { "audio" },
                             }),
                             None,
                         ),

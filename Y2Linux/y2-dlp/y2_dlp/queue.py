@@ -19,9 +19,12 @@ from .runner import (
     PHASE_DETAILS,
     ProgressUpdate,
     get_yt_dlp_version,
+    probe_video_codec,
     run_download,
     run_search,
     run_self_update,
+    run_video_download,
+    unplayable_reason,
 )
 from .sdcard import READ_ONLY_MESSAGE, WriteWindow, short_write
 from .workload import WorkloadLease
@@ -72,6 +75,7 @@ class QueueItem:
     url: str
     title: str = ""
     channel: str = ""
+    mode: str = "audio"  # audio | video (config.MODES)
     state: str = "queued"  # queued | downloading | converting | done | error
     percent: float = 0.0
     speed: str = ""
@@ -102,6 +106,7 @@ class QueueItem:
             "url": self.url,
             "title": self.title or self.url,
             "channel": self.channel,
+            "mode": self.mode,
             "state": self.state,
             "percent": round(self.percent, 1),
             "speed": self.speed,
@@ -126,6 +131,11 @@ class DownloadManager:
             [Config, str, Callable[[ProgressUpdate], None], Callable[[subprocess.Popen[str]], None] | None],
             tuple[int, str],
         ] = run_download,
+        video_download_fn: Callable[
+            [Config, str, Callable[[ProgressUpdate], None], Callable[[subprocess.Popen[str]], None] | None],
+            tuple[int, str],
+        ] = run_video_download,
+        probe_fn: Callable[[Config, str], str | None] = probe_video_codec,
         search_fn: Callable[[Config, str], list[Any]] = run_search,
         update_fn: Callable[[Config], tuple[bool, str]] = run_self_update,
         ip_fn: Callable[[], str] = detect_wifi_ip,
@@ -136,6 +146,8 @@ class DownloadManager:
         self.cfg = cfg
         self._window_fn = window_fn
         self._download_fn = download_fn
+        self._video_download_fn = video_download_fn
+        self._probe_fn = probe_fn
         self._search_fn = search_fn
         self._update_fn = update_fn
         self._ip_fn = ip_fn
@@ -187,19 +199,25 @@ class DownloadManager:
         if self._watcher_thread is not None:
             self._watcher_thread.join(timeout=3.0)
 
-    def enqueue(self, url: str, title: str = "", channel: str = "") -> QueueItem:
+    def enqueue(self, url: str, title: str = "", channel: str = "", mode: str = "audio") -> QueueItem:
         cleaned = url.strip()
         if not cleaned or not cleaned.startswith(("http://", "https://")):
             raise ValueError("URL must start with http:// or https://")
+        mode = self.cfg.validate_mode(mode)
         with self._cond:
             for existing in self._items:
-                if existing.url == cleaned and existing.state in ("queued", "downloading", "converting"):
+                if (
+                    existing.url == cleaned
+                    and existing.mode == mode
+                    and existing.state in ("queued", "downloading", "converting")
+                ):
                     return existing
             item = QueueItem(
                 id=uuid.uuid4().hex[:10],
                 url=cleaned,
                 title=title.strip() or cleaned,
                 channel=channel.strip(),
+                mode=mode,
             )
             self._items.append(item)
             self._trim_history_locked()
@@ -450,6 +468,23 @@ class DownloadManager:
             self.write_status()
             self._process_item(next_item)
 
+    def _check_film(self, item: QueueItem) -> tuple[int, str]:
+        """A film the Y2 cannot show (HEVC, AV1) is reported and removed, not
+        left in Videos. Runs inside the card's write window."""
+        path = item.output_path
+        if not path or not os.path.isfile(path):
+            return 0, ""  # already in the archive: nothing new was written
+        reason = unplayable_reason(self._probe_fn(self.cfg, path))
+        if not reason:
+            return 0, ""
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        with self._lock:
+            item.output_path = ""
+        return 1, reason
+
     def _process_item(self, item: QueueItem) -> None:
         # Keep the player awake, its cores online and its Wi-Fi up for the
         # whole download (see workload.py): dark on battery it used to
@@ -497,8 +532,11 @@ class DownloadManager:
             with self._lock:
                 self._active_proc = proc
 
+        fetch = self._video_download_fn if item.mode == "video" else self._download_fn
         try:
-            rc, last_err = self._download_fn(self.cfg, item.url, on_progress, on_spawn)
+            rc, last_err = fetch(self.cfg, item.url, on_progress, on_spawn)
+            if rc == 0 and item.mode == "video" and item.id not in self._cancelled_ids:
+                rc, last_err = self._check_film(item)
         except Exception as exc:  # noqa: BLE001
             rc, last_err = 1, str(exc)
         finally:

@@ -63,7 +63,8 @@ On-device `yt-dlp` audio downloader with a native click-wheel UI and LAN Phone D
 ## Features
 
 - **Audio-Only Downloads on microSD:** Runs `/usr/bin/yt-dlp` + `/usr/bin/ffmpeg` + `/usr/bin/ffprobe` (`-f bestaudio -x --audio-format m4a --embed-metadata --embed-thumbnail --no-playlist`) with duplicate prevention (`/media/sd/y2-dlp/archive.txt`). Refuses to write media outside `/media/sd` so internal eMMC stays safe.
-- **Native Click-Wheel UI (`Y2Reborn`):** Adds an **Add Music** entry to the Home menu with 4 screens:
+- **Video Downloads:** Home's **Add Video** (below **Add Audio**, which was Add Music) opens the same screens in video mode: search or Phone Drop queue a film, fetched as H.264 picture at most 480p with AAC sound (`-f "bv*[vcodec^=avc1][height<=480]+ba[ext=m4a]/b[ext=mp4][height<=480]"`), joined into an MP4 without re-encoding and saved to `/media/sd/Videos`, where Reborn lists it in Videos. `ffprobe` checks the picture afterwards: a film the Y2 can't show (HEVC, AV1) is reported "Not playable" in the queue and removed. The web page has an **Audio / Video** toggle; the Y2's Add Video QR opens it set to Video.
+- **Native Click-Wheel UI (`Y2Reborn`):** Adds **Add Audio** and **Add Video** entries to the Home menu with 4 screens:
   1. **Downloads / Queue** — Active track progress bar, percentage, speed, and ETA; Center on failed = Retry, Hold Select = Cancel, **Pause/Resume Queue** row. Play/Pause always controls music, as on every screen.
   2. **Search for Music** — On-screen keyboard (turn the wheel to move along the keys, Center to type) → top 10 results (title, duration, channel) → Center to enqueue. A search takes ~20 s on the MT6582; Reborn waits up to 75 s and shows "Search timed out, try again" past that.
   3. **Phone Drop (Wi-Fi)** — Displays the Y2's LAN IP (`http://<ip>:8080`), a scannable QR code, and a **Scan `queue.txt`** action.
@@ -134,7 +135,7 @@ cable, and a microSD card in the Y2. On Windows/Linux, use SP Flash Tool instead
 5. **Wait for `FLASH COMPLETE!`** (a trailing `[Errno 2] Entity not found` is harmless). The Y2
    now sits in preloader: **unplug it, press Power**, and plug it back in once Reborn's menu is up.
 
-6. **Check it worked.** On the Y2, the Home menu has an **Add Music** entry. Its **Phone Drop**
+6. **Check it worked.** On the Y2, the Home menu has an **Add Audio** entry (**Add Music** on older builds). Its **Phone Drop**
    screen shows the Y2's Wi-Fi address; from a phone or laptop on the same Wi-Fi:
    ```bash
    curl -s http://<y2-ip>:8080/api/status | python3 -m json.tool | grep '"version"'
@@ -177,7 +178,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/fp101fs/y2-dlp/main/Y2Linux/
 Rules: never tell me to unplug the Y2 or close Terminal while it is writing, and
 never suggest piping the flasher's output into grep, head or similar commands.
 
-Start by asking: am I on a Mac, and does my Y2's Home screen already show "Add Music"?
+Start by asking: am I on a Mac, and does my Y2's Home screen already show "Add Audio" (or, on older builds, "Add Music")?
 ```
 
 ## Repository Layout

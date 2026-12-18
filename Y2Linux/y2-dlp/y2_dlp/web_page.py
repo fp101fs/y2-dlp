@@ -69,6 +69,9 @@ INDEX_HTML = r"""<!doctype html>
   .hint { font-size: 12px; color: var(--muted); }
   .state-done { color: var(--ok); } .state-error { color: var(--err); }
   .state-downloading, .state-converting { color: var(--accent); } .state-queued { color: var(--warn); }
+  .seg { display: flex; gap: 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; width: max-content; }
+  .seg button { border-radius: 0; background: transparent; color: var(--muted); padding: 7px 18px; }
+  .seg button.on { background: var(--accent); color: #fff; }
   .toast { font-size: 13px; color: var(--ok); min-height: 18px; }
   /* import checklist */
   .check { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; border-top: 1px solid var(--border); }
@@ -135,6 +138,10 @@ INDEX_HTML = r"""<!doctype html>
 <!-- ======================= DOWNLOAD ======================= -->
 <section class="tab on" id="tab-download">
   <section class="card">
+    <div class="seg" role="group" aria-label="Download as">
+      <button id="modeAudio" class="on">Audio</button>
+      <button id="modeVideo">Video</button>
+    </div>
     <div class="row">
       <input id="url" type="url" placeholder="Paste a video link...">
       <button id="addBtn">Add</button>
@@ -143,6 +150,7 @@ INDEX_HTML = r"""<!doctype html>
       <input id="q" type="text" placeholder="Song, artist, album or keyword...">
       <button class="sec" id="searchBtn">Search</button>
     </div>
+    <div class="hint" id="modeHint">Saves the sound to Music.</div>
     <div class="row">
       <select id="fmt" aria-label="Audio format">
         <option value="m4a">Format: M4A (AAC)</option>
@@ -309,7 +317,8 @@ async function refresh() {
       const delay = d.indet ? ` style="animation-delay:-${(Date.now() % 1600) / 1000}s"` : "";
       const retry = it.state === "error" ? `<button class="sec" onclick="act('retry','${esc(it.id)}')">Retry</button>` : "";
       const cancel = `<button class="danger" onclick="act('cancel','${esc(it.id)}')">Remove</button>`;
-      return `<div class="item"><div class="title">${esc(it.title)}</div>
+      const tag = it.mode === "video" ? '<span class="pill">Video</span> ' : "";
+      return `<div class="item"><div class="title">${tag}${esc(it.title)}</div>
         <div class="bar${d.indet ? " indet" : ""}"><div${delay || ` style="width:${pct}%"`}></div></div>
         <div class="meta"><span class="state-${esc(it.state)}">${esc(d.label)}${d.anim ? `<span class="dots">${dots()}</span>` : ""}</span><span>${retry} ${cancel}</span></div>
         ${d.hint ? `<div class="hint">${esc(d.hint)}</div>` : ""}</div>`;
@@ -317,13 +326,27 @@ async function refresh() {
   } catch (e) { $("meta").textContent = "Offline"; }
 }
 window.act = async (cmd, id) => { await api("/api/" + cmd, {id}); refresh(); };
+// Audio (Music) or Video (H.264, at most 480p, into Videos); the Y2's Add Video
+// QR opens the page with ?mode=video.
+let mode = new URLSearchParams(location.search).get("mode") === "video" ? "video" : "audio";
+function setMode(m) {
+  mode = m;
+  $("modeAudio").classList.toggle("on", m === "audio");
+  $("modeVideo").classList.toggle("on", m === "video");
+  $("fmt").style.display = $("tags").style.display = m === "video" ? "none" : "";
+  $("q").placeholder = m === "video" ? "Video, channel or keyword..." : "Song, artist, album or keyword...";
+  $("modeHint").textContent = m === "video" ? "Saves the film to Videos (H.264, up to 480p)." : "Saves the sound to Music.";
+}
+$("modeAudio").onclick = () => setMode("audio");
+$("modeVideo").onclick = () => setMode("video");
+setMode(mode);
 window.addResult = async (url, title, channel) => {
-  const r = await api("/api/enqueue", {url, title, channel});
+  const r = await api("/api/enqueue", {url, title, channel, mode});
   toast(r.ok ? "Queued: " + title : (r.error || "Failed"), !r.ok); refresh();
 };
 $("addBtn").onclick = async () => {
   const url = $("url").value.trim(); if (!url) return;
-  const r = await api("/api/enqueue", {url});
+  const r = await api("/api/enqueue", {url, mode});
   if (r.ok) { $("url").value = ""; toast("Added to queue"); } else toast(r.error || "Invalid URL", true);
   refresh();
 };
@@ -381,7 +404,7 @@ $("plNone").onclick = () => { document.querySelectorAll("#plList input").forEach
 $("plAdd").onclick = async () => {
   const items = [...document.querySelectorAll("#plList input:checked")].map((c) => plItems[Number(c.dataset.i)])
     .map((x) => ({url: x.url, title: x.title, channel: x.channel}));
-  const r = await api("/api/enqueue_many", {items});
+  const r = await api("/api/enqueue_many", {items, mode});
   $("plHint").textContent = r.ok ? "Queued " + r.added + " songs" : (r.error || "Failed");
   if (r.ok) { $("plList").innerHTML = ""; $("plActions").style.display = "none"; }
   refresh();

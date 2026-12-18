@@ -11,6 +11,14 @@ built on (`1.0.0-beta.9.3.70`).
   on its frame when paused, going on from it on play; title, artist,
   album and the time sit large on the left. Sprite sheets can now run on
   a play clock (`"clock": "playing"`); others keep the wall clock.
+- **Add Video**: Home's "Add Music" is now **Add Audio**, with **Add Video**
+  below it. Add Video's search and Phone Drop queue films: H.264 at most
+  480p with AAC sound, joined into an MP4 without re-encoding, saved to
+  `/media/sd/Videos` (Reborn's Videos) with their own archive
+  (`archive-video.txt`). ffprobe checks each film; one the Y2 can't play
+  (HEVC, AV1) shows "Not playable on the Y2" in the queue and is removed.
+  The web page has an Audio / Video toggle (`?mode=video` preselects it);
+  `enqueue` takes `"mode": "video"`.
 
 ## 0.2.9
 

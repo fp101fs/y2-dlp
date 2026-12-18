@@ -426,7 +426,9 @@ class RouteTests(unittest.TestCase):
         r = self.post("/api/enqueue_many", {"items": [{"url": "https://x/1", "title": "One"}, {"title": "no url"},
                                                       {"url": "https://x/2"}]})
         self.assertEqual(r, {"ok": True, "added": 2})
-        self.manager.enqueue.assert_any_call("https://x/1", "One", "")
+        self.manager.enqueue.assert_any_call("https://x/1", "One", "", mode="audio")
+        self.post("/api/enqueue_many", {"items": [{"url": "https://x/3"}], "mode": "video"})
+        self.manager.enqueue.assert_any_call("https://x/3", "", "", mode="video")
 
     def test_covers_are_served_as_pictures(self) -> None:
         self.library.art.return_value = (b"\xff\xd8pic", "image/jpeg")

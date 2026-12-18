@@ -150,7 +150,7 @@ ok "Newest y2-dlp: $VERSION"
 step 2 "Choose what to flash"
 
 if [ -z "$MODE" ]; then
-  printf '    %s1  Update%s          Your Y2 already has y2-dlp (Home shows Add Music).\n' "$B" "$R"
+  printf '    %s1  Update%s          Your Y2 already has y2-dlp (Home shows Add Audio or Add Music).\n' "$B" "$R"
   say "                  Takes about 2 minutes."
   say "                  Keeps Wi-Fi, Bluetooth, your music and settings."
   printf '\n    %s2  First install%s   Your Y2 still has its original Innioasis software or Rockbox.\n' "$B" "$R"
@@ -315,7 +315,7 @@ if [ "$MODE" = first ]; then
 fi
 
 printf '\n  %sCheck it worked%s\n\n' "$B" "$R"
-say "On the Y2: Home → Add Music → Phone Drop shows a web address."
+say "On the Y2: Home → Add Audio → Phone Drop shows a web address."
 say "Open it on a phone or laptop on the same Wi-Fi to add music."
 printf '\n  %s✓ All done.%s\n' "$GRN" "$R"
 say "A record of this flash is in $LOG"

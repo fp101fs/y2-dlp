@@ -6,8 +6,13 @@ use reborn_core::{
 };
 use std::path::Path;
 
+/// Add Video's navigation filter on the hub (Add Audio's is empty).
+pub(crate) const VIDEO: &str = "video";
+
 #[derive(Clone, Debug, Default)]
 pub struct Y2DlpView {
+    /// Entered from Add Video: searches and Phone Drop queue films, not songs.
+    pub video: bool,
     pub status: Y2DlpStatus,
     pub daemon_online: bool,
     pub daemon_error: Option<String>,
@@ -37,6 +42,16 @@ impl Y2DlpView {
             None
         }
     }
+
+    /// The address Phone Drop's QR code opens: in Add Video, the page set to Video.
+    pub fn drop_url(&self) -> Option<String> {
+        let url = self.web_url()?;
+        Some(if self.video {
+            format!("{}/?mode=video", url.trim_end_matches('/'))
+        } else {
+            url
+        })
+    }
 }
 
 pub(crate) fn hub_page(ui: &Ui) -> Page {
@@ -54,19 +69,31 @@ pub(crate) fn hub_page(ui: &Ui) -> Page {
         .web_url()
         .map(|u| u.trim_start_matches("http://").to_owned())
         .unwrap_or_else(|| "Wi-Fi off".to_owned());
-    let fmt_note = ui.y2_dlp.status.config.audio_format.to_uppercase();
+    let video = ui.y2_dlp.video;
+    let fmt_note = if video {
+        "MP4 · up to 480p".to_owned()
+    } else {
+        ui.y2_dlp.status.config.audio_format.to_uppercase()
+    };
 
     let rows = vec![
         Item::new("Downloads / Queue", "y2dlp_queue")
             .with_secondary(active_note)
             .with_kind(RowKind::Chevron),
-        Item::new("Search for Music", "y2dlp_search")
-            .with_secondary(if ui.y2_dlp.wifi_connected(ui) {
-                "Top 10 audio"
+        Item::new(
+            if video {
+                "Search for Videos"
             } else {
-                "Needs Wi-Fi"
-            })
-            .with_kind(RowKind::Chevron),
+                "Search for Music"
+            },
+            "y2dlp_search",
+        )
+        .with_secondary(match (ui.y2_dlp.wifi_connected(ui), video) {
+            (false, _) => "Needs Wi-Fi",
+            (true, false) => "Top 10 audio",
+            (true, true) => "Top 10 videos",
+        })
+        .with_kind(RowKind::Chevron),
         Item::new("Phone Drop (Wi-Fi)", "y2dlp_drop")
             .with_secondary(drop_note)
             .with_kind(RowKind::Chevron),
@@ -95,9 +122,15 @@ pub(crate) fn queue_page(ui: &Ui) -> Page {
     };
     rows.push(Item::new(pause_label, "y2dlp_toggle_pause"));
     for item in ui.y2_dlp.status.items.iter().rev() {
+        let summary = y2_dlp::item_summary(item, ui.y2_dlp.anim_frame);
         rows.push(
-            Item::new(item.title.clone(), format!("y2dlp_item:{}", item.id))
-                .with_secondary(y2_dlp::item_summary(item, ui.y2_dlp.anim_frame)),
+            Item::new(item.title.clone(), format!("y2dlp_item:{}", item.id)).with_secondary(
+                if item.mode == "video" {
+                    format!("Video · {summary}")
+                } else {
+                    summary
+                },
+            ),
         );
     }
     if ui
@@ -141,7 +174,11 @@ pub(crate) fn search_page(ui: &Ui) -> Page {
     } else if let Some(err) = &ui.y2_dlp.search_error {
         page.status = Some(err.clone());
     } else if !ui.y2_dlp.search_results.is_empty() {
-        page.status = Some("Select a result to add to the audio queue.".into());
+        page.status = Some(if ui.y2_dlp.video {
+            "Select a result to add to the video queue.".into()
+        } else {
+            "Select a result to add to the audio queue.".into()
+        });
     }
     page
 }
@@ -207,8 +244,15 @@ impl Ui {
         key: &str,
     ) -> Effect {
         match key {
-            "y2_dlp" => {
-                Self::go(m, Screen::Y2Dlp, "");
+            "y2_dlp" | "y2_dlp_video" => {
+                // Add Audio and Add Video share the screens; the mode says what is queued.
+                let video = key == "y2_dlp_video";
+                if video != self.y2_dlp.video {
+                    self.y2_dlp.search_results.clear();
+                    self.y2_dlp.search_error = None;
+                }
+                self.y2_dlp.video = video;
+                Self::go(m, Screen::Y2Dlp, if video { VIDEO } else { "" });
                 Effect::Y2Dlp(Y2DlpRequest::Refresh)
             }
             "y2dlp_queue" => {
@@ -222,7 +266,9 @@ impl Ui {
                     return Effect::None;
                 }
                 self.keyboard = Some(keyboard::Keyboard::new(
-                    keyboard::Purpose::Y2DlpSearch,
+                    keyboard::Purpose::Y2DlpSearch {
+                        video: self.y2_dlp.video,
+                    },
                     &self.y2_dlp.search_query,
                 ));
                 Effect::None
@@ -270,9 +316,7 @@ impl Ui {
                             return Effect::Y2Dlp(Y2DlpRequest::Retry(id.to_owned()));
                         }
                         if item.state == "done" && !item.output_path.is_empty() {
-                            if let Some(index) =
-                                downloaded_track(tracks, &item.output_path)
-                            {
+                            if let Some(index) = downloaded_track(tracks, &item.output_path) {
                                 Self::go(m, Screen::NowPlaying, "");
                                 return Effect::PlayNow(index);
                             }
@@ -296,6 +340,7 @@ impl Ui {
                                 url: res.url,
                                 title: res.title,
                                 channel: res.channel,
+                                video: self.y2_dlp.video,
                             });
                         }
                     }

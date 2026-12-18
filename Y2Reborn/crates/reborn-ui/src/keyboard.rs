@@ -37,7 +37,10 @@ pub enum Purpose {
     /// Other Network: the name of a network that is not broadcast (Y2Reborn #61).
     WifiName,
     RadioSearch,
-    Y2DlpSearch,
+    /// Add Audio's or (`video`) Add Video's search.
+    Y2DlpSearch {
+        video: bool,
+    },
     LibrarySearch,
     /// A new playlist's name, or a playlist's new name.
     PlaylistNew,
@@ -59,7 +62,7 @@ impl Purpose {
             // An SSID: up to 32 bytes.
             Self::WifiName => 32,
             Self::RadioSearch | Self::LibrarySearch => 40,
-            Self::Y2DlpSearch => 80,
+            Self::Y2DlpSearch { .. } => 80,
             Self::PlaylistNew | Self::PlaylistRename => 60,
             Self::LastFmUser => 32,
             Self::LastFmPassword { .. } => 64,
@@ -84,7 +87,7 @@ impl Purpose {
         match self {
             Self::WifiPassword { .. } => "Join",
             Self::WifiName => "Next",
-            Self::RadioSearch | Self::LibrarySearch | Self::Y2DlpSearch => "Search",
+            Self::RadioSearch | Self::LibrarySearch | Self::Y2DlpSearch { .. } => "Search",
             Self::PlaylistNew => "Create",
             Self::PlaylistRename => "Rename",
             Self::LastFmUser => "Next",
@@ -98,7 +101,8 @@ impl Purpose {
             Self::WifiPassword { .. } => "Wi-Fi Password".into(),
             Self::WifiName => "Other Network".into(),
             Self::RadioSearch => "Radio Search".into(),
-            Self::Y2DlpSearch => "Search for Music".into(),
+            Self::Y2DlpSearch { video: false } => "Search for Music".into(),
+            Self::Y2DlpSearch { video: true } => "Search for Videos".into(),
             Self::LibrarySearch => "Search".into(),
             Self::PlaylistNew => "New Playlist".into(),
             Self::PlaylistRename => "Rename Playlist".into(),
@@ -118,7 +122,8 @@ impl Purpose {
             }
             Self::WifiName => "Network name".into(),
             Self::RadioSearch => "Station name".into(),
-            Self::Y2DlpSearch => "Song, artist, album or keyword".into(),
+            Self::Y2DlpSearch { video: false } => "Song, artist, album or keyword".into(),
+            Self::Y2DlpSearch { video: true } => "Video, channel or keyword".into(),
             Self::LibrarySearch => "Artist, album or song".into(),
             Self::PlaylistNew | Self::PlaylistRename => "Playlist name".into(),
             Self::LastFmUser => "Username".into(),
@@ -835,7 +840,7 @@ mod tests {
 
     #[test]
     fn the_wheel_steps_through_the_keys_in_reading_order() {
-        let mut k = kb(Purpose::Y2DlpSearch);
+        let mut k = kb(Purpose::Y2DlpSearch { video: false });
         // Along the top row, then on to the next row's first key.
         press(&mut k, &[Action::WheelClockwise(9)]);
         assert_eq!(k.focused(), Key::Char('p'));
@@ -865,7 +870,8 @@ mod tests {
             },
             Purpose::WifiName,
             Purpose::RadioSearch,
-            Purpose::Y2DlpSearch,
+            Purpose::Y2DlpSearch { video: false },
+            Purpose::Y2DlpSearch { video: true },
             Purpose::LibrarySearch,
             Purpose::PlaylistNew,
             Purpose::PlaylistRename,

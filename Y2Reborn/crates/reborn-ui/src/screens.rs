@@ -838,11 +838,13 @@ fn title_for(m: &AppModel, screen: Screen, filter: &str) -> String {
         Screen::RadioStations => "Stations".into(),
         Screen::RadioCategories => "Radio".into(),
         Screen::RadioInfo => "Station Info".into(),
-        Screen::Y2Dlp => "Add Music".into(),
+        Screen::Y2Dlp if filter == crate::y2_dlp_ui::VIDEO => "Add Video".into(),
+        Screen::Y2Dlp => "Add Audio".into(),
         Screen::Y2DlpQueue => "Downloads / Queue".into(),
+        Screen::Y2DlpSearch if filter.starts_with("video:") => "Search for Videos".into(),
         Screen::Y2DlpSearch => "Search for Music".into(),
         Screen::Y2DlpDrop => "Phone Drop (Wi-Fi)".into(),
-        Screen::Y2DlpSettings => "Add Music Settings".into(),
+        Screen::Y2DlpSettings => "Download Settings".into(),
         Screen::Playlists => "Playlists".into(),
         Screen::Playlist => std::path::Path::new(filter)
             .file_stem()

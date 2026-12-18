@@ -167,7 +167,7 @@ fn draw_queue_row(c: &mut Canvas, row: &Item, y: f32, h: f32, selected: bool) {
 fn phone_drop(c: &mut Canvas, ui: &Ui, m: &AppModel, page: &pages::Page, interactive: bool) {
     components::status_bar(c, ui, m, &screen_title(m), true);
     let focus = m.navigation.focus.min(page.rows.len().saturating_sub(1));
-    let Some(url) = ui.y2_dlp.web_url() else {
+    let (Some(url), Some(qr_url)) = (ui.y2_dlp.web_url(), ui.y2_dlp.drop_url()) else {
         c.text_mid(
             24.,
             78.,
@@ -193,7 +193,7 @@ fn phone_drop(c: &mut Canvas, ui: &Ui, m: &AppModel, page: &pages::Page, interac
     };
 
     // Draw QR code on the left for instant phone scanning.
-    if let Some(code) = crate::qr::encode(url.as_bytes()) {
+    if let Some(code) = crate::qr::encode(qr_url.as_bytes()) {
         let room = 188.;
         let module = (room / (code.size as f32 + 8.)).floor().max(2.);
         let side = module * (code.size as f32 + 8.);
@@ -232,7 +232,11 @@ fn phone_drop(c: &mut Canvas, ui: &Ui, m: &AppModel, page: &pages::Page, interac
         tx,
         154.,
         tw,
-        "Same Wi-Fi network · port 8080",
+        if ui.y2_dlp.video {
+            "Opens set to Video · same Wi-Fi"
+        } else {
+            "Same Wi-Fi network · port 8080"
+        },
         Face::R11,
         color::MUTED,
     );
