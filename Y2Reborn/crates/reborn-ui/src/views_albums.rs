@@ -525,8 +525,8 @@ struct YearLabel {
 
 /// The years to show: on each cover where the year changes from the one before, under its
 /// bottom-left corner, sized by the cover's depth and faded with it. Nearer ones win: a label
-/// that would overlap one already placed, reach up under the status bar or off the screen, or
-/// sit over the captions is left out.
+/// that would overlap one already placed, sit behind a nearer cover, reach up under the status
+/// bar or off the screen, or sit over the captions is left out.
 fn tunnel_years(list: &[(usize, Item)], tracks: &[Track], pos: f32) -> Vec<YearLabel> {
     let year = |row: &Item| row.art.and_then(|a| tracks.get(a)).map_or(0, |t| t.year);
     let mut wanted: Vec<(f32, YearLabel)> = vec![];
@@ -555,6 +555,23 @@ fn tunnel_years(list: &[(usize, Item)], tracks: &[Track], pos: f32) -> Vec<YearL
         let height = face.px() + 2.;
         let width = text::width(face, &text);
         let rect = [left, below, left + width, below + height];
+        // A nearer cover is drawn over it: rather than a digit peeking out, no label.
+        let hidden = list.iter().any(|(other, _)| {
+            let e = *other as f32 - pos;
+            if e >= d || e <= -1. / 1.6 {
+                return false;
+            }
+            let ([ox, oy], osize, oshown) = tunnel_place(e);
+            let half = osize / 2.;
+            oshown > 0.1
+                && rect[0] < ox + half
+                && rect[2] > ox - half
+                && rect[1] < oy + half
+                && rect[3] > oy - half
+        });
+        if hidden {
+            continue;
+        }
         let light = (1. - 0.09 * d.max(0.)).max(0.2);
         wanted.push((
             d,
@@ -794,7 +811,8 @@ mod tests {
                 assert!(b[1] >= WALL_CEILING - 0.5, "{focus}: {b:?}");
                 assert!(b[1] + b[3] <= WALL_BOTTOM + 4.5, "{focus}: {b:?}");
             }
-            // The largest is the focused one, about 1.3 times a cell, and it is the last cover drawn.
+            // The largest is the focused one, about 1.3 times a cell, and it is the last cover
+            // drawn.
             let biggest = covers.iter().map(|b| b[2]).fold(0., f32::max);
             assert!(
                 (biggest - CELL * (1. + GROW)).abs() < 1.,
@@ -823,7 +841,7 @@ mod tests {
             })
             .collect();
         let mut seen = 0;
-        for pos in [0., 0.5, 1., 3., 7.25] {
+        for pos in [0., 0.5, 1., 2., 3., 4., 7.25] {
             let labels = tunnel_years(&list, &tracks, pos);
             seen += labels.len();
             for (k, a) in labels.iter().enumerate() {
@@ -834,6 +852,21 @@ mod tests {
                     "at its cover's left edge"
                 );
                 assert!(a.rect[1] >= y + size / 2., "under its cover");
+                // No nearer cover, drawn over it, hides any of it.
+                for (other, _) in &list {
+                    let e = *other as f32 - pos;
+                    let d = a.index as f32 - pos;
+                    let ([ox, oy], osize, oshown) = tunnel_place(e);
+                    let h = osize / 2.;
+                    let overlaps = a.rect[0] < ox + h
+                        && a.rect[2] > ox - h
+                        && a.rect[1] < oy + h
+                        && a.rect[3] > oy - h;
+                    assert!(
+                        e >= d || e <= -1. / 1.6 || oshown <= 0.1 || !overlaps,
+                        "{a:?} behind cover {other}"
+                    );
+                }
                 for b in &labels[k + 1..] {
                     let apart = a.rect[2] <= b.rect[0]
                         || b.rect[2] <= a.rect[0]
