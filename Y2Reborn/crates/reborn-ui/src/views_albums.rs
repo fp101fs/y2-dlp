@@ -81,8 +81,14 @@ pub(crate) fn shade(rgba: u32, k: f32) -> u32 {
     ch(24) | ch(16) | ch(8) | (rgba & 0xff)
 }
 
-/// Draw one cover into `corners` with each corner's light (`light`, 0..1); returns its quad.
-#[allow(clippy::too_many_arguments)]
+/// How a cover shows: each corner's light (0..1) and its opacity.
+#[derive(Clone, Copy)]
+struct Shown {
+    light: [f32; 4],
+    alpha: f32,
+}
+
+/// Draw one cover into `corners`, lit and faded as `shown` says; returns its quad.
 fn cover(
     c: &mut Canvas,
     ui: &Ui,
@@ -90,8 +96,7 @@ fn cover(
     (index, row): (usize, &Item),
     focused: bool,
     corners: [[f32; 2]; 4],
-    light: [f32; 4],
-    alpha: f32,
+    Shown { light, alpha }: Shown,
 ) -> usize {
     let a = (255. * alpha.clamp(0., 1.)).round() as u8;
     let (tex, src, tint) = cover_look(ui, row, tracks, index, focused, 1., a);
@@ -272,8 +277,10 @@ pub fn crate_dig(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], intera
             (*index, row),
             focused,
             corners,
-            [dim, dim, dim * foot, dim * foot],
-            alpha,
+            Shown {
+                light: [dim, dim, dim * foot, dim * foot],
+                alpha,
+            },
         );
         if focused {
             focus_at = Some(at);
@@ -336,8 +343,8 @@ const WALL_BOTTOM: f32 = WALL_TOP + 3. * CELL + 2. * GAP_Y;
 /// The status bar's foot: nothing of the wall reaches above it.
 const WALL_CEILING: f32 = 42.;
 /// How much the focused cover grows (in place), and how much its neighbours give way: they
-/// shrink and dim a little, never move.
-const GROW: f32 = 0.3;
+/// shrink a little, never move. Every cover keeps its full light.
+const GROW: f32 = 0.5;
 const YIELD: f32 = 0.06;
 
 fn cell_centre(index: usize, top_row: f32) -> [f32; 2] {
@@ -382,7 +389,7 @@ pub fn wall(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactive
         if y < WALL_TOP - CELL || y > WALL_BOTTOM + CELL {
             continue;
         }
-        // A neighbour of a growing cover gives way in place: a little smaller (and dimmer, below).
+        // A neighbour of a growing cover gives way in place: a little smaller.
         let near: f32 = sources
             .iter()
             .filter(|(src, _)| src != index)
@@ -432,11 +439,6 @@ pub fn wall(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactive
             // A soft shadow on the wall, a little below: it lifts off.
             components::cover_shadow(c, tl[0], tl[1] + 3. * g, size);
         }
-        let light = if rank < 0. {
-            0.74 + 0.26 * (1. + rank)
-        } else {
-            0.84 + 0.16 * g
-        };
         let at = cover(
             c,
             ui,
@@ -444,8 +446,10 @@ pub fn wall(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactive
             (index, row),
             focused,
             corners,
-            [light; 4],
-            alpha,
+            Shown {
+                light: [1.; 4],
+                alpha,
+            },
         );
         if focused {
             focus_at = Some(at);
@@ -639,8 +643,10 @@ pub fn tunnel(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interacti
             (*index, row),
             focused,
             corners,
-            [light; 4],
-            alpha,
+            Shown {
+                light: [light; 4],
+                alpha,
+            },
         );
         if focused {
             focus_at = Some(at);
@@ -811,8 +817,7 @@ mod tests {
                 assert!(b[1] >= WALL_CEILING - 0.5, "{focus}: {b:?}");
                 assert!(b[1] + b[3] <= WALL_BOTTOM + 4.5, "{focus}: {b:?}");
             }
-            // The largest is the focused one, about 1.3 times a cell, and it is the last cover
-            // drawn.
+            // The largest is the focused one, half again a cell, and it is the last cover drawn.
             let biggest = covers.iter().map(|b| b[2]).fold(0., f32::max);
             assert!(
                 (biggest - CELL * (1. + GROW)).abs() < 1.,

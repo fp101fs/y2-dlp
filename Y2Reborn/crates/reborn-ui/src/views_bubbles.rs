@@ -111,18 +111,29 @@ fn round_picture(c: &mut Canvas, tex: Tex, src: [u16; 4], centre: [f32; 2], r: f
     }
 }
 
+/// Where a bubble floats: its centre and size, how far it has grown into focus (0..1) and its
+/// opacity.
+#[derive(Clone, Copy)]
+struct BubbleAt {
+    centre: [f32; 2],
+    size: f32,
+    focus: f32,
+    alpha: f32,
+}
+
 /// A bubble: its picture, the ring, a highlight, and (focused) a glow.
-#[allow(clippy::too_many_arguments)]
 fn bubble(
     c: &mut Canvas,
     ui: &Ui,
     tracks: &[Track],
     (index, row): (usize, &Item),
     focused: bool,
-    centre: [f32; 2],
-    size: f32,
-    focus: f32,
-    alpha: f32,
+    BubbleAt {
+        centre,
+        size,
+        focus,
+        alpha,
+    }: BubbleAt,
 ) -> usize {
     let r = size / 2.;
     let [x, y] = centre;
@@ -192,10 +203,12 @@ pub fn artists(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interact
             tracks,
             (index, row),
             focused,
-            [x, y],
-            size,
-            focus,
-            alpha,
+            BubbleAt {
+                centre: [x, y],
+                size,
+                focus,
+                alpha,
+            },
         );
         if focused {
             focus_at = Some(at);

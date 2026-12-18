@@ -454,13 +454,13 @@ mod tests {
     }
     #[test]
     fn the_companion_plays_a_library_file_by_its_path() {
-        let r = parse(
-            br#"{"version":1,"id":9,"command":{"op":"playback","action":{"action":"play_path","value":"/media/sd/Music/a.m4a"}}}"#,
-        )
-        .unwrap();
+        const SONG: &str = "/media/sd/Music/a.m4a";
+        let command = json!({"op": "playback", "action": {"action": "play_path", "value": SONG}});
+        let request = json!({"version": 1, "id": 9, "command": command});
+        let r = parse(&serde_json::to_vec(&request).unwrap()).unwrap();
         assert!(matches!(
             r.command,
-            Command::Playback { action: PlaybackAction::PlayPath(ref p) } if p == "/media/sd/Music/a.m4a"
+            Command::Playback { action: PlaybackAction::PlayPath(ref p) } if p == SONG
         ));
     }
     #[test]

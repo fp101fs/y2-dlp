@@ -844,37 +844,60 @@ def vinyl_top(box_):
     return cv
 
 
+TONEARM_PIVOT = np.array([104.0, -84.0, PLINTH["z1"] + 8])
+TONEARM_HEAD = np.array([64.0, 50.0, 3.0])
+TONEARM_ELBOW = np.array([108.0, 2.0, 8.0])
+TONEARM_OUT = -15.0     # degrees about the pivot: off the record, its headshell clear of the rim
+
+
+def draw_tonearm(cv, swing=0.0, lift=0.0):
+    """The tonearm from its pivot: on the outer grooves (swing 0), or swung `swing` (0..1) of the
+    way out to its rest beside the platter while the arm changes the record, cued up `lift`
+    (0..1) on the way."""
+    pivot = TONEARM_PIVOT
+    t = math.radians(TONEARM_OUT * swing)
+    c, s = math.cos(t), math.sin(t)
+
+    def turn(p):
+        v = np.asarray(p, float) - pivot
+        return pivot + np.array([v[0] * c - v[1] * s, v[0] * s + v[1] * c, v[2]])
+
+    up = np.array([0.0, 0.0, 6.0 * lift])
+    head = turn(TONEARM_HEAD) + up
+    elbow = turn(TONEARM_ELBOW) + up * 0.6
+    back = turn(pivot + (0, -14, 0)), turn(pivot + (0, -30, 0))
+    # shadow on the record (or the plinth, swung out)
+    sh = line3(cv, (pivot[0] + 6, pivot[1] + 6, 0), (head[0] + 6, head[1] + 4, 0), 5)
+    cv.paint(blur(sh, 3), (0, 0, 0), 0.5 * (1 - 0.5 * lift))
+    # counterweight behind the pivot
+    capsule(cv, back[0], back[1], 7, (0.22, 0.22, 0.26))
+    capsule(cv, pivot, elbow, 2.2, (0.7, 0.72, 0.8))
+    capsule(cv, elbow, head, 2.2, (0.7, 0.72, 0.8))
+    # headshell and cartridge
+    hs = [turn(TONEARM_HEAD + q) + up for q in ((-6, -2, 2), (6, -6, 2), (9, 8, 2), (-3, 12, 2))]
+    m = cv.poly_mask([proj(p) for p in hs])
+    cv.paint(m, (0.12, 0.12, 0.15))
+    cv.add(blur(m, 1.2), MAG, 0.15)
+    ct = [turn(TONEARM_HEAD + q) + up for q in ((-3, 0, 0), (4, -2, 0), (5, 6, 0), (-2, 8, 0))]
+    cv.paint(cv.poly_mask([proj(p) for p in ct]), (0.85, 0.15, 0.2))
+    joint(cv, pivot, 6, (0.3, 0.3, 0.35), ring=CYAN)
+
+
 def tonearm():
     """The tonearm resting on the outer grooves, from its pivot."""
-    pivot = np.array([104.0, -84.0, PLINTH["z1"] + 8])
-    head = np.array([64.0, 50.0, 3.0])
-    elbow = np.array([108.0, 2.0, 8.0])
+    pivot, head, elbow = TONEARM_PIVOT, TONEARM_HEAD, TONEARM_ELBOW
     pts = [proj(pivot), proj(head), proj(elbow), proj(pivot + (0, -30, 0))]
     x0 = min(p[0] for p in pts) - 14; x1 = max(p[0] for p in pts) + 14
     y0 = min(p[1] for p in pts) - 14; y1 = max(p[1] for p in pts) + 12
     box_ = (math.floor(x0), math.floor(y0), math.ceil(x1), math.ceil(y1))
     cv = Canvas(box_[2] - box_[0], box_[3] - box_[1], box_[0], box_[1])
-    # shadow on the record
-    sh = line3(cv, (pivot[0] + 6, pivot[1] + 6, 0), (head[0] + 6, head[1] + 4, 0), 5)
-    cv.paint(blur(sh, 3), (0, 0, 0), 0.5)
-    # counterweight behind the pivot
-    capsule(cv, pivot + (0, -14, 0), pivot + (0, -30, 0), 7, (0.22, 0.22, 0.26))
-    capsule(cv, pivot, elbow, 2.2, (0.7, 0.72, 0.8))
-    capsule(cv, elbow, head, 2.2, (0.7, 0.72, 0.8))
-    # headshell and cartridge
-    hs = [head + (-6, -2, 2), head + (6, -6, 2), head + (9, 8, 2), head + (-3, 12, 2)]
-    m = cv.poly_mask([proj(p) for p in hs])
-    cv.paint(m, (0.12, 0.12, 0.15))
-    cv.add(blur(m, 1.2), MAG, 0.15)
-    cart = cv.poly_mask([proj(p) for p in (head + (-3, 0, 0), head + (4, -2, 0), head + (5, 6, 0), head + (-2, 8, 0))])
-    cv.paint(cart, (0.85, 0.15, 0.2))
-    joint(cv, pivot, 6, (0.3, 0.3, 0.35), ring=CYAN)
+    draw_tonearm(cv)
     return cv, box_
 
 
 # ---------------------------------------------------------------- robot arm
-ARM_BOX = (0, 72, 264, 336)        # screen box of the arm's sprite sheet
-ARM_FRAME = 112                    # each frame 112 x 112 (sheets 448 x 336: three fit the atlas)
+ARM_BOX = (0, 72, 303, 336)        # screen box of the arm's sprite sheet (the tonearm's swing too)
+ARM_FW, ARM_FH = 120, 105          # each frame (sheets 480 x 315: three fit the atlas)
 SHOULDER_H = 40.0
 UPPER, FORE = 96.0, 92.0
 
@@ -918,16 +941,20 @@ def record_disc(cv, centre, normal, alpha=1.0):
     cv.add(sh, (0.6, 0.7, 0.9), 0.15 * alpha)
 
 
-def arm_pose(cv, target, grip_open, record=None, rec_on_platter=False):
+def arm_pose(cv, target, grip_open, record=None, rec_on_platter=False, tone=None):
+    """One frame of the change, bottom up: the record on the platter, the tonearm (`tone` =
+    (swing, lift), swung off the record), the record in the gripper (its centre, held by the
+    rim nearest the arm, so the arm never reaches over or through it), then the arm."""
     if rec_on_platter:
         record_disc(cv, (0, 0, 0), (0, 0, 1))
+    if tone is not None:
+        draw_tonearm(cv, *tone)
     if record is not None:
-        record_disc(cv, record[0], record[1])
+        record_disc(cv, record, (0, 0, 1))
     s, e, w = ik(target)
     base = (0.2, 0.2, 0.24)
     # turret on the pedestal
     joint(cv, ARM_BASE + (0, 0, 36), 15, (0.18, 0.18, 0.22))
-    # draw far parts first: compare depths
     capsule(cv, ARM_BASE + (0, 0, 30), s, 10, base)
     joint(cv, s, 12, (0.24, 0.24, 0.28), ring=AMBER)
     capsule(cv, s, e, 8.5, base, glow=MAG)
@@ -945,24 +972,28 @@ def arm_pose(cv, target, grip_open, record=None, rec_on_platter=False):
         a = w + side * sgn * 4
         b = w + d * 18 + side * sgn * spread
         capsule(cv, a, b, 2.4, (0.65, 0.67, 0.75))
-    if record is not None:
-        # the gripper holds it by the centre, from above
-        joint(cv, w + (0, 0, 2), 6, (0.3, 0.3, 0.35), ring=MAG)
+
+
+def rim_grip(centre):
+    """Where the wrist holds a record lying at `centre`: just outside its rim on the arm's side,
+    a little above it, the fingers reaching down over the edge."""
+    c = np.asarray(centre, float)
+    u = ARM_BASE[:2] - c[:2]
+    u = u / np.linalg.norm(u)
+    return c + np.array([u[0], u[1], 0.0]) * (REC_R + 4) + (0, 0, 14)
 
 
 def arm_frames():
-    """The arm's change of record, frame by frame at CHANGE_FPS: every pose eased (slow in, slow
-    out), the carried record on a smooth curve. Returns (target, grip 0..1 open, held, on) for
-    each of ARM_FRAMES frames; the last is the rest pose it holds between songs."""
+    """The change of record, frame by frame at CHANGE_FPS: every move eased (slow in, slow out),
+    the record on a smooth curve. Returns (wrist target, grip 0..1 open, carried record's centre
+    or None, record on the platter, tonearm (swing, lift) or None) for each of ARM_FRAMES frames.
+    The last is the rest pose it holds between songs: no record and no tonearm in it, so the
+    real record (with its cover) and the tonearm picture show there."""
     REST = np.array([22.0, -112.0, 76.0])
-    TOP = STACK_TOP + 14                      # the gripper above the top record's centre
-    ABOVE_STACK = np.array([STACK[0], STACK[1], TOP + 16])
-    AT_STACK = np.array([STACK[0], STACK[1], TOP])
-    OVER = np.array([0.0, 0.0, 98.0])
-    LOW = np.array([0.0, 0.0, 46.0])
-    DOWN = np.array([0.0, 0.0, 14.0])
-    SWING = [AT_STACK, np.array([-112.0, -176.0, 140.0]), np.array([-74.0, -128.0, 138.0]),
-             np.array([-26.0, -60.0, 122.0]), OVER]
+    ON_STACK = np.array([STACK[0], STACK[1], STACK_TOP])
+    PATH = [ON_STACK, ON_STACK + (0, 0, 26), np.array([-100.0, -120.0, 128.0]),
+            np.array([-50.0, -55.0, 110.0]), np.array([0.0, 0.0, 80.0])]
+    ON_PLATTER = np.array([0.0, 0.0, 0.0])
 
     def ease(t):
         t = min(1.0, max(0.0, t))
@@ -980,18 +1011,29 @@ def arm_frames():
         return 0.5 * ((2 * p1) + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u
                       + (-p0 + 3 * p1 - 3 * p2 + p3) * u * u * u)
 
+    def tone_out(t):
+        """The tonearm cues up and swings off the record (back is the same, reversed)."""
+        e = ease(t)
+        return (e, math.sin(math.pi * e))
+
+    above = rim_grip(ON_STACK) + (0, 0, 18)
+    put = rim_grip(ON_PLATTER)
+    OUT = (1.0, 0.0)
     # (first frame, last frame, pose at 0..1): the timeline in frames
+    stages = [
+        (0, 7, lambda t: (REST + (above - REST) * ease(t), 1.0, None, False, tone_out(t * 7 / 6))),  # reach
+        (7, 10, lambda t: (above + (rim_grip(ON_STACK) - above) * ease(t), 1.0, None, False, OUT)),  # down
+        (10, 12, lambda t: (rim_grip(ON_STACK), 1.0 - ease(t), ON_STACK if t >= 0.5 else None, False, OUT)),
+        (12, 24, lambda t: (rim_grip(spline(PATH, ease(t))), 0.0, spline(PATH, ease(t)), False, OUT)),  # carry
+        (24, 29, lambda t: (rim_grip(PATH[-1] + (ON_PLATTER - PATH[-1]) * ease(t)), 0.0,
+                            PATH[-1] + (ON_PLATTER - PATH[-1]) * ease(t), False, OUT)),               # set down
+        (29, 30, lambda t: (put, ease(t), ON_PLATTER if t < 0.5 else None, t >= 0.5, OUT)),            # let go
+        (30, 34, lambda t: (spline([put, put + (0, 0, 34), REST], ease(t)), 1.0, None, True,
+                            tone_out(1 - t))),                                                         # back
+        (34, 35, lambda t: (REST, 1.0, None, t < 0.5, (0.0, 0.0) if t < 0.5 else None)),               # rest
+    ]
     last = ARM_FRAMES - 1
     k = last / 35.0                            # laid out for 36 frames; scales with ARM_FRAMES
-    stages = [
-        (0, 7, lambda t: (REST + (ABOVE_STACK - REST) * ease(t), 1.0, False, False)),      # reach
-        (7, 10, lambda t: (ABOVE_STACK + (AT_STACK - ABOVE_STACK) * ease(t), 1.0, False, False)),  # down
-        (10, 12, lambda t: (AT_STACK, 1.0 - ease(t), t >= 0.5, False)),                      # grab
-        (12, 24, lambda t: (spline(SWING, ease(t)), 0.0, True, False)),                     # lift, swing
-        (24, 29, lambda t: (spline([OVER, LOW, DOWN], ease(t)), 0.0, True, False)),         # set down
-        (29, 30, lambda t: (DOWN, ease(t), t < 0.5, t >= 0.5)),                              # let go
-        (30, 35, lambda t: (DOWN + (REST - DOWN) * ease(t), 1.0, False, True)),             # back
-    ]
     out = []
     for f in range(ARM_FRAMES):
         x = f / k
@@ -1007,15 +1049,14 @@ def render_arm_sheets():
     bw, bh = ARM_BOX[2] - ARM_BOX[0], ARM_BOX[3] - ARM_BOX[1]
     per = 12
     sheets = []
-    for i, (target, grip, held, on) in enumerate(arm_frames()):
+    for i, (target, grip, record, on, tone) in enumerate(arm_frames()):
         if i % per == 0:
-            sheets.append(Image.new("RGBA", (ARM_FRAME * 4, ARM_FRAME * 3), (0, 0, 0, 0)))
+            sheets.append(Image.new("RGBA", (ARM_FW * 4, ARM_FH * 3), (0, 0, 0, 0)))
         cv = Canvas(bw, bh, ARM_BOX[0], ARM_BOX[1])
-        record = (target - (0, 0, 14), (0, 0, 1)) if held else None
-        arm_pose(cv, target, grip, record, on)
-        im = cv.image().resize((ARM_FRAME, ARM_FRAME), Image.LANCZOS)
+        arm_pose(cv, target, grip, record, on, tone)
+        im = cv.image().resize((ARM_FW, ARM_FH), Image.LANCZOS)
         j = i % per
-        sheets[-1].paste(im, ((j % 4) * ARM_FRAME, (j // 4) * ARM_FRAME))
+        sheets[-1].paste(im, ((j % 4) * ARM_FW, (j // 4) * ARM_FH))
     return sheets
 
 
@@ -1302,8 +1343,8 @@ def speaker_glow(size):
 # =====================================================================
 #  skin.json: every position comes from the same camera as the pictures
 # =====================================================================
-CHANGE_FPS = 15           # the arm: 36 frames at 15 fps in three sheets; the
-ARM_FRAMES = 36           # real record shows from its last frame on
+CHANGE_FPS = 15           # the arm: 36 frames at 15 fps in three sheets; the real
+ARM_FRAMES = 36           # record and tonearm show from its last frame on
 
 
 def layout(vbox, abox, fbox):
@@ -1340,7 +1381,8 @@ def layout(vbox, abox, fbox):
     E.append(dict(type="art", x=ART_X, y=ART_Y, size=ART, source="current", radius=ART // 2, spin=33.333,
                   tilt=60, **{"if": "!changing"}))
     E.append(img("vinyl_top", vbox, **{"if": "!changing"}))
-    E.append(img("tonearm", abox))
+    # the tonearm (while the record changes, the arm's frames swing it off the platter and back)
+    E.append(img("tonearm", abox, **{"if": "!changing"}))
     # the turntable's VU meter
     a, b = proj((-118, 62, PLINTH["z1"])), proj((-62, 74, PLINTH["z1"]))
     E.append(dict(type="bar", x=round(a[0]), y=round(a[1]), w=round(b[0] - a[0]), h=max(4, round(b[1] - a[1])),

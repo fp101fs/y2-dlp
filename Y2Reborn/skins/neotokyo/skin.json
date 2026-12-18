@@ -210,7 +210,8 @@
         "y": 199,
         "w": 70,
         "h": 100,
-        "image": "tonearm"
+        "image": "tonearm",
+        "if": "!changing"
       },
       {
         "type": "bar",
@@ -227,7 +228,7 @@
         "type": "image",
         "x": 0,
         "y": 72,
-        "w": 264,
+        "w": 303,
         "h": 264,
         "image": "robot_arm",
         "frames": 12,
