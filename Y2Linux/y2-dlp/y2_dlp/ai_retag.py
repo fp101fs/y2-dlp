@@ -14,8 +14,12 @@ None: the song is left as it is.
     if tags:
         library.write_tags(path, tags)     # step 3 adds undo
 
-The prompt already takes a list of songs, each with an id, so batches
-(several songs a request) use the same rules.
+Batches use the same rules: propose_many() asks about up to BATCH songs a
+request, matches the answers by id, and asks again about a song on its own
+when its answer is missing or fails the checks (not when the AI says it is
+unsure). It yields each song as soon as it is settled, so a job can show
+progress, stop between songs and, after ai.RateLimited, go on later with the
+songs not yet yielded.
 """
 
 from __future__ import annotations
@@ -24,7 +28,7 @@ import datetime
 import json
 import os
 import re
-from typing import Any, Callable
+from typing import Any, Callable, Iterator, Sequence
 
 from . import ai
 from .library import Song, _open, read_song
@@ -35,6 +39,7 @@ FIELDS = ("title", "artist", "album", "album_artist", "year", "genre", "track_no
 MAX_LEN = {"title": 200, "artist": 150, "album": 200, "album_artist": 150, "genre": 60}
 MAX_TRACK = 999
 MAX_DESCRIPTION = 400
+BATCH = 20  # songs per request
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 SYSTEM = """You fix the tags of songs in a music library, like a careful music librarian.
@@ -131,7 +136,8 @@ def validate(answer: Any, song: Song) -> dict[str, str] | None:
     texts = {k: _text(answer, k) for k in MAX_LEN}
     if any(v is None for v in texts.values()) or not texts["title"] or not texts["artist"]:
         return None
-    year = answer.get("year")
+    year = answer.get("year", "")
+    year = "" if year is None else year
     year = str(year).strip() if isinstance(year, (str, int)) and not isinstance(year, bool) else None
     if year is None or (year and not (re.fullmatch(r"\d{4}", year)
                                       and 1900 <= int(year) <= datetime.date.today().year + 1)):
@@ -163,13 +169,69 @@ def _answers(reply: Any) -> list[Any]:
     return reply if isinstance(reply, list) else []
 
 
+def _match(reply: Any, count: int) -> dict[int, Any]:
+    """Answers by song id (1..count), the first for each id. A lone song's
+    lone answer is its answer even without (or with a wrong form of) its id."""
+    answers = _answers(reply)
+    found: dict[int, Any] = {}
+    for a in answers:
+        if isinstance(a, dict):
+            key = str(a.get("id")).strip()
+            if key.isdigit() and 1 <= int(key) <= count:
+                found.setdefault(int(key), a)
+    if count == 1 and not found and len(answers) == 1:
+        found[1] = answers[0]
+    return found
+
+
+def _ask(client: ai.Client, described: list[tuple[Song, dict[str, Any]]]) -> dict[int, Any]:
+    items = [{"id": i, **info} for i, (_song, info) in enumerate(described, 1)]
+    return _match(client.ask_json(build_prompt(items), system=SYSTEM), len(items))
+
+
 def propose(client: ai.Client, path: str, opener: Callable[[str], Any] = _open) -> dict[str, str] | None:
     """The tags the AI proposes for one song, or None (unsure or an unfit answer).
     AI failures (ai.AiError, ai.RateLimited) are raised for the caller."""
     song, info = describe(path, opener)
-    reply = client.ask_json(build_prompt([{"id": 1, **info}]), system=SYSTEM)
-    answers = _answers(reply)
-    match = [a for a in answers if isinstance(a, dict) and str(a.get("id")) == "1"]
-    if not match and len(answers) == 1:  # one song: an answer without its id is still its answer
-        match = answers
-    return validate(match[0], song) if match else None
+    answer = _ask(client, [(song, info)]).get(1)
+    return validate(answer, song) if answer is not None else None
+
+
+def propose_many(client: ai.Client, paths: Sequence[str], opener: Callable[[str], Any] = _open,
+                 batch: int = BATCH) -> Iterator[tuple[str, dict[str, str] | None]]:
+    """(path, proposed tags or None) for every path, in batches of `batch`.
+
+    A song whose answer is missing or unfit is asked about again on its own;
+    so are all the songs of a batch whose reply is not usable (ai.BadAnswer)
+    or too slow (ai.TimedOut). On its own, a BadAnswer leaves that song as it
+    is (None); any other ai.AiError, ai.RateLimited included, is raised and
+    the songs not yet yielded are left for the caller to ask about again."""
+    batch = max(1, batch)
+    for start in range(0, len(paths), batch):
+        chunk = paths[start:start + batch]
+        described = [describe(p, opener) for p in chunk]
+        try:
+            answers = _ask(client, described)
+        except (ai.BadAnswer, ai.TimedOut) as exc:
+            if len(chunk) > 1:
+                answers = {}  # each is asked about again on its own
+            elif isinstance(exc, ai.BadAnswer):
+                yield chunk[0], None
+                continue
+            else:
+                raise
+        again = []
+        for i, (path, (song, info)) in enumerate(zip(chunk, described), 1):
+            answer = answers.get(i)
+            tags = validate(answer, song) if answer is not None else None
+            unsure = isinstance(answer, dict) and answer.get("sure") is False
+            if tags is not None or unsure or len(chunk) == 1:
+                yield path, tags
+            else:
+                again.append((path, song, info))
+        for path, song, info in again:
+            try:
+                answer = _ask(client, [(song, info)]).get(1)
+            except ai.BadAnswer:
+                answer = None
+            yield path, validate(answer, song) if answer is not None else None

@@ -1,4 +1,4 @@
-"""AI re-tagging of one song (y2_dlp/ai_retag.py) with a fake AI client."""
+"""AI re-tagging, one song and batches (y2_dlp/ai_retag.py), with a fake AI client."""
 
 from __future__ import annotations
 
@@ -94,6 +94,8 @@ class ValidateTests(unittest.TestCase):
         tags = ai_retag.validate({"title": "T", "artist": "A", "album": "", "year": "", "sure": True}, now)
         self.assertEqual(tags, {"title": "T", "artist": "A", "album": "Old Album", "album_artist": "Old",
                                 "year": "1990", "genre": "Rock", "track_no": "4/9"})
+        bare = ai_retag.validate({"title": "T", "artist": "A", "year": None, "sure": True}, now)
+        self.assertEqual(bare, tags)  # missing or null is the same as empty
 
     def test_not_a_dict_is_none(self) -> None:
         for bad in (None, "text", [GOOD], 3):
@@ -143,6 +145,131 @@ class ProposeTests(unittest.TestCase):
         fake = FakeAi([GOOD])
         self.assertIsNotNone(ai_retag.propose(fake, self.path, broken))
         self.assertIn('"tags": "none"', fake.prompts[0][0])
+
+
+class ScriptedAi:
+    """Answers each request with answer(items), items being the songs asked about."""
+
+    def __init__(self, answer: Any) -> None:
+        self.answer = answer
+        self.asked: list[list[dict[str, Any]]] = []
+
+    def ask_json(self, prompt: str, system: str | None = None) -> Any:
+        items = json.loads(prompt.split("\n", 1)[1])
+        self.asked.append(items)
+        reply = self.answer(items)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+
+def good_for(item: dict[str, Any]) -> dict[str, Any]:
+    """A fitting answer for a song: its file name is "Artist - Title"."""
+    artist, title = item["file"].split(" - ", 1)
+    return {"id": item["id"], "title": title, "artist": artist, "sure": True}
+
+
+class ProposeManyTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.paths = []
+        for n in range(45):
+            path = os.path.join(tmp.name, f"Artist {n} - Song {n}.m4a")
+            Path(path).write_bytes(b"x")
+            self.paths.append(path)
+
+    def run_many(self, fake: ScriptedAi, paths: list[str], **kw: Any) -> list[tuple[str, Any]]:
+        return list(ai_retag.propose_many(fake, paths, none_opener, **kw))
+
+    @staticmethod
+    def name(path: str) -> str:
+        return os.path.splitext(os.path.basename(path))[0]
+
+    def test_one_song_alone(self) -> None:
+        fake = ScriptedAi(lambda items: [good_for(i) for i in items])
+        out = self.run_many(fake, self.paths[:1])
+        self.assertEqual(out, [(self.paths[0], {"title": "Song 0", "artist": "Artist 0", "album": "",
+                                                "album_artist": "", "year": "", "genre": "", "track_no": ""})])
+        self.assertEqual(len(fake.asked), 1)
+
+    def test_batches_of_twenty_in_order(self) -> None:
+        fake = ScriptedAi(lambda items: [good_for(i) for i in reversed(items)])  # any order
+        out = self.run_many(fake, self.paths)
+        self.assertEqual([len(a) for a in fake.asked], [20, 20, 5])
+        self.assertEqual([p for p, _ in out], self.paths)
+        for path, tags in out:
+            self.assertEqual(f"{tags['artist']} - {tags['title']}", self.name(path))
+        self.assertEqual([i["id"] for i in fake.asked[2]], [1, 2, 3, 4, 5])
+
+    def test_a_mixed_batch(self) -> None:
+        """Good, unsure, missing, junk and unfit answers in one batch."""
+        def answer(items: list[dict[str, Any]]) -> Any:
+            if len(items) == 1:  # asked again on its own: now a good answer
+                return [good_for(items[0])]
+            return [good_for(items[0]),
+                    {**good_for(items[1]), "sure": False},        # unsure: final, not asked again
+                    # items[2]: no answer at all
+                    {**good_for(items[3]), "year": "87"},         # unfit
+                    "junk",                                       # not an object (for no id)
+                    {**good_for(items[5]), "id": "6"},            # id as a string is fine
+                    {**good_for(items[0]), "id": 1, "title": "Dup"},  # a second answer for 1 is ignored
+                    {**good_for(items[5]), "id": 99}]             # an unknown id is ignored
+        fake = ScriptedAi(answer)
+        out = dict(self.run_many(fake, self.paths[:6]))
+        self.assertEqual(len(out), 6)
+        self.assertEqual(out[self.paths[0]]["title"], "Song 0")
+        self.assertIsNone(out[self.paths[1]])
+        for n in (2, 3, 4, 5):
+            self.assertEqual(out[self.paths[n]]["title"], f"Song {n}")
+        alone = [a[0]["file"] for a in fake.asked[1:]]
+        self.assertEqual(alone, [self.name(self.paths[n]) for n in (2, 3, 4)])
+
+    def test_asked_again_alone_and_still_bad_is_left_as_it_is(self) -> None:
+        def answer(items: list[dict[str, Any]]) -> Any:
+            if len(items) == 1:
+                return ai.BadAnswer("The AI did not answer in JSON") if "Song 1" in items[0]["file"] \
+                    else [{**good_for(items[0]), "title": ""}]
+            return [good_for(items[0])]
+        out = dict(self.run_many(ScriptedAi(answer), self.paths[:3]))
+        self.assertIsNotNone(out[self.paths[0]])
+        self.assertIsNone(out[self.paths[1]])
+        self.assertIsNone(out[self.paths[2]])
+
+    def test_an_unusable_or_slow_batch_is_asked_song_by_song(self) -> None:
+        for failure in (ai.BadAnswer("not JSON"), ai.TimedOut("slow")):
+            with self.subTest(failure=failure):
+                fake = ScriptedAi(lambda items: failure if len(items) > 1 else [good_for(items[0])])
+                out = self.run_many(fake, self.paths[:4])
+                self.assertTrue(all(tags for _p, tags in out))
+                self.assertEqual([len(a) for a in fake.asked], [4, 1, 1, 1, 1])
+
+    def test_a_lone_song_bad_answer_is_none_but_a_timeout_is_raised(self) -> None:
+        self.assertEqual(self.run_many(ScriptedAi(lambda _i: ai.BadAnswer("x")), self.paths[:1]),
+                         [(self.paths[0], None)])
+        with self.assertRaises(ai.TimedOut):
+            self.run_many(ScriptedAi(lambda _i: ai.TimedOut("slow")), self.paths[:1])
+
+    def test_a_rate_limit_stops_after_the_songs_already_settled(self) -> None:
+        calls = []
+
+        def answer(items: list[dict[str, Any]]) -> Any:
+            calls.append(len(items))
+            return ai.RateLimited(30) if len(calls) == 2 else [good_for(i) for i in items]
+
+        got = []
+        with self.assertRaises(ai.RateLimited):
+            for path, _tags in ai_retag.propose_many(ScriptedAi(answer), self.paths, none_opener):
+                got.append(path)
+        self.assertEqual(got, self.paths[:20])  # the caller asks again about the rest
+        with self.assertRaises(ai.AiError):  # unreachable: raised, not taken as a bad answer
+            self.run_many(ScriptedAi(lambda _i: ai.AiError("Could not reach the AI")), self.paths[:3])
+
+    def test_batch_size_and_no_songs(self) -> None:
+        fake = ScriptedAi(lambda items: [good_for(i) for i in items])
+        self.assertEqual(len(self.run_many(fake, self.paths[:7], batch=3)), 7)
+        self.assertEqual([len(a) for a in fake.asked], [3, 3, 1])
+        self.assertEqual(self.run_many(fake, []), [])
 
 
 @unittest.skipUnless(HAVE_MUTAGEN, "needs mutagen")

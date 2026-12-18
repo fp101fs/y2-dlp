@@ -11,7 +11,8 @@ account); the endpoint and model are settings (config.json, the Chat tab).
     tags = client.ask_json("Fix these tags: ...")    # a dict or list
 
 Every failure is an AiError, short enough to show on the page: TimedOut
-after TIMEOUT seconds of silence or MAX_TIME in all, RateLimited for HTTP 429 or a "rate limit" error.
+after TIMEOUT seconds of silence or MAX_TIME in all, RateLimited for HTTP 429 or a "rate limit" error,
+BadAnswer when it answers but not usably (empty, unreadable, not JSON).
 After a rate limit, calls to that endpoint fail at once, without asking
 it, until its Retry-After (or COOLDOWN seconds) has passed."""
 
@@ -59,6 +60,10 @@ class RateLimited(AiError):
 
 class TimedOut(AiError):
     pass
+
+
+class BadAnswer(AiError):
+    """The AI answered, but not usably (unreadable, empty, not JSON)."""
 
 
 def _say_wait(seconds: float) -> str:
@@ -227,12 +232,12 @@ def _reply_text(raw: bytes) -> str:
         data = json.loads(raw.decode("utf-8", "replace"))
         text = data["choices"][0]["message"]["content"]
     except (ValueError, KeyError, IndexError, TypeError) as exc:
-        raise AiError("The AI's answer was not readable") from exc
+        raise BadAnswer("The AI's answer was not readable") from exc
     if isinstance(text, list):  # content parts
         text = "".join(p.get("text", "") for p in text if isinstance(p, dict))
     text = str(text or "").strip()
     if not text:
-        raise AiError("The AI gave an empty answer; try again")
+        raise BadAnswer("The AI gave an empty answer; try again")
     return text
 
 
@@ -244,9 +249,9 @@ def parse_json(text: str) -> Any:
     body = fenced.group(1) if fenced else text
     starts = [i for i in (body.find("{"), body.find("[")) if i >= 0]
     if not starts:
-        raise AiError("The AI did not answer in JSON")
+        raise BadAnswer("The AI did not answer in JSON")
     try:
         value, _ = json.JSONDecoder().raw_decode(body[min(starts):])
     except ValueError as exc:
-        raise AiError("The AI did not answer in JSON") from exc
+        raise BadAnswer("The AI did not answer in JSON") from exc
     return value
