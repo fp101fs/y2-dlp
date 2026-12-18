@@ -1277,6 +1277,7 @@ fn the_guides_example_skins_together_use_every_part_of_the_engine() {
         include_str!("../../../../docs/skin-example/Console/skin.json"),
         include_str!("../../../../skins/neotokyo/skin.json"),
         include_str!("../../../../skins/walker/skin.json"),
+        include_str!("../../../../skins/area69/skin.json"),
     ];
     let mut used: std::collections::BTreeSet<String> = Default::default();
     fn walk(v: &serde_json::Value, used: &mut std::collections::BTreeSet<String>) {
@@ -2659,12 +2660,12 @@ fn a_cover_on_a_path_follows_each_new_song_and_the_next_one_waits_under_it() {
     }
 }
 
-/// The picture skins (REBEL NeoTokyo, Walker) load from their real files: every picture
+/// The picture skins (REBEL NeoTokyo, Walker, Area 69) load from their real files: every picture
 /// fits the atlas, every name is known, and no text is unreadable.
 #[test]
 fn the_new_picture_skins_load_cleanly_from_their_files() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skins");
-    for id in ["neotokyo", "walker"] {
+    for id in ["neotokyo", "walker", "area69"] {
         let dir = root.join(id);
         let text = std::fs::read_to_string(dir.join("skin.json")).unwrap();
         let value: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -2685,4 +2686,108 @@ fn the_new_picture_skins_load_cleanly_from_their_files() {
         );
         assert!(skin.layout("now_playing").is_some(), "{id}");
     }
+}
+
+/// A sheet on the play clock (`"clock": "playing"`, REBEL Area 69's alien) loops only while a
+/// song plays: paused it holds its frame and asks for no redraws, and it goes on from that same
+/// frame. A sheet without it keeps the wall clock.
+#[test]
+fn a_sheet_on_the_play_clock_holds_its_frame_while_paused_and_resumes_from_it() {
+    let sheet = files()
+        .with("images/alien.png", b"128x16")
+        .with("images/dust.png", b"32x8");
+    let text = manifest(
+        r##"{"now_playing": [
+          {"type": "image", "x": 10, "y": 50, "w": 16, "h": 16, "image": "alien", "frames": 8, "fps": 10, "clock": "playing"},
+          {"type": "image", "x": 100, "y": 50, "w": 8, "h": 8, "image": "dust", "frames": 4, "fps": 15}
+        ]}"##,
+    )
+    .replace(
+        r#""bar": "images/bar.png""#,
+        r#""bar": "images/bar.png", "alien": "images/alien.png", "dust": "images/dust.png""#,
+    );
+    let skin = compile("test", &text, &sheet).unwrap();
+    assert!(
+        !skin.warnings.iter().any(|w| w.contains("clock")),
+        "{:?}",
+        skin.warnings
+    );
+    let ui = skinned(skin);
+    let tracks = library(2);
+    let mut m = model(Screen::NowPlaying);
+    m.replace_queue(tracks.clone(), 0).unwrap();
+    m.playback = PlaybackState::Playing;
+    let src = |ui: &Ui, m: &AppModel, w: f32| {
+        ui.draw(m, &tracks, false)
+            .iter()
+            .find(|q| q.tex == reborn_graphics::Tex::Skin && q.w == w)
+            .map(|q| q.src)
+            .expect("drawn")
+    };
+    let origin = src(&ui, &m, 16.);
+    let alien = |ui: &Ui, m: &AppModel| (src(ui, m, 16.)[0] - origin[0]) / 16;
+    assert_eq!(
+        alien(&ui, &m),
+        0,
+        "the play clock starts at the first frame"
+    );
+    assert!(ui.animating());
+    // 0.25 s played: frame 2 (10 a second).
+    ui.play_clock.set((0.25, Some(std::time::Instant::now())));
+    assert_eq!(alien(&ui, &m), 2);
+    // Paused: frame 2 holds, however long, and the alien wants no redraws (the dust still does).
+    m.playback = PlaybackState::Paused;
+    assert_eq!(alien(&ui, &m), 2);
+    let dust = src(&ui, &m, 8.);
+    // 100 ms is 1.5 of the dust's frames (15 a second): never a whole loop of its 4.
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert_eq!(alien(&ui, &m), 2, "held while paused");
+    assert_ne!(src(&ui, &m, 8.), dust, "a wall-clock sheet goes on");
+    let (played, running) = ui.play_clock.get();
+    assert!(
+        running.is_none() && (0.25..0.3).contains(&played),
+        "{played}"
+    );
+    // Resumed: the same frame first, then on from it.
+    m.playback = PlaybackState::Playing;
+    assert_eq!(alien(&ui, &m), 2, "resumes on the frame it stopped at");
+    assert!(ui.animating());
+    std::thread::sleep(std::time::Duration::from_millis(110));
+    let next = alien(&ui, &m);
+    assert!((3..=5).contains(&next), "then on from it: {next}");
+    // Without the dust, a paused screen is still.
+    let still = manifest(
+        r##"{"now_playing": [
+          {"type": "image", "x": 10, "y": 50, "w": 16, "h": 16, "image": "alien", "frames": 8, "fps": 10, "clock": "playing"}
+        ]}"##,
+    )
+    .replace(
+        r#""bar": "images/bar.png""#,
+        r#""bar": "images/bar.png", "alien": "images/alien.png""#,
+    );
+    let ui = skinned(compile("test", &still, &sheet).unwrap());
+    m.playback = PlaybackState::Paused;
+    src(&ui, &m, 16.);
+    assert!(!ui.animating(), "a held frame needs no redraws");
+    for (element, problem) in [
+        (r#""frames": 8, "clock": "boot""#, "is wall or playing"),
+        (r#""clock": "playing""#, "\"clock\" needs \"frames\""),
+        (
+            r#""frames": 8, "clock": "playing", "once": "track_change""#,
+            "not on a clock",
+        ),
+    ] {
+        let text = manifest(&format!(
+            r##"{{"now_playing": [{{"type": "image", "w": 16, "h": 16, "image": "alien", {element}}}]}}"##
+        ))
+        .replace(
+            r#""bar": "images/bar.png""#,
+            r#""bar": "images/bar.png", "alien": "images/alien.png""#,
+        );
+        let error = compile("test", &text, &sheet).unwrap_err();
+        assert!(error.contains(problem), "{element}: {error}");
+    }
+    // "wall" is the default, said out loud.
+    let wall = still.replace(r#""clock": "playing""#, r#""clock": "wall""#);
+    assert!(compile("test", &wall, &sheet).is_ok());
 }

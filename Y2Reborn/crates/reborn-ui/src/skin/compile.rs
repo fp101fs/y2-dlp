@@ -136,6 +136,7 @@ struct Spec {
     scroll: Option<bool>,
     pan: Option<bool>,
     once: Option<String>,
+    clock: Option<String>,
     then: Option<Vec<String>>,
     tilt: Option<f32>,
     corners: Option<[[f32; 2]; 4]>,
@@ -211,6 +212,7 @@ impl Spec {
             pan,
             fill_mode,
             once,
+            clock,
             tilt,
             corners,
             path,
@@ -225,8 +227,8 @@ pub(super) fn fields(kind: &str) -> Option<&'static [&'static str]> {
         "rect" => &["x", "y", "w", "h", "color", "radius", "stroke"],
         "gradient" => &["x", "y", "w", "h", "top", "bottom"],
         "image" => &[
-            "x", "y", "w", "h", "image", "slice", "tint", "frames", "fps", "rows", "once", "then",
-            "corners", "path",
+            "x", "y", "w", "h", "image", "slice", "tint", "frames", "fps", "rows", "once", "clock",
+            "then", "corners", "path",
         ],
         "text" => &[
             "x",
@@ -338,9 +340,26 @@ fn path(e: &Spec, at: &str) -> Result<Option<Path>, String> {
             fps,
             columns: count,
             once: true,
+            on_play: false,
         },
         at: steps.clone(),
     }))
+}
+
+/// Whether a sprite sheet loops on the play clock (`"clock": "playing"`) or the wall clock (none,
+/// `"wall"`). A `once` sheet runs from each new song, on neither.
+fn play_clock(clock: Option<&str>, once: bool, at: &str) -> Result<bool, String> {
+    let on_play = match clock {
+        None | Some("wall") => false,
+        Some("playing") => true,
+        Some(other) => return Err(format!("{at}: clock \"{other}\" is wall or playing")),
+    };
+    if on_play && once {
+        return Err(format!(
+            "{at}: a \"once\" sheet plays from each new song, not on a clock"
+        ));
+    }
+    Ok(on_play)
 }
 
 /// Parse `#RRGGBB` / `#RRGGBBAA`.
@@ -693,6 +712,9 @@ impl Compiler<'_> {
                     None if e.once.is_some() => {
                         return Err(format!("{at}: \"once\" needs \"frames\""))
                     }
+                    None if e.clock.is_some() => {
+                        return Err(format!("{at}: \"clock\" needs \"frames\""))
+                    }
                     None => None,
                     Some(n) => {
                         if !(2. ..=64.).contains(&n) || n.fract() != 0. {
@@ -725,6 +747,7 @@ impl Compiler<'_> {
                                 return Err(format!("{at}: once \"{other}\" is track_change"))
                             }
                         };
+                        let on_play = play_clock(e.clock.as_deref(), once, &at)?;
                         if e.slice.is_some() {
                             return Err(format!("{at}: a sprite sheet cannot be sliced"));
                         }
@@ -760,6 +783,7 @@ impl Compiler<'_> {
                             fps,
                             columns,
                             once,
+                            on_play,
                         })
                     }
                 };

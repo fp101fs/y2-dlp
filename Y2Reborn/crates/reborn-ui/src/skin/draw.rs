@@ -978,6 +978,7 @@ fn warp_quads(quads: &mut [Quad], f: impl Fn([f32; 2]) -> [f32; 2]) {
 /// Note the song now playing: a different one from the last frame's starts the `changing` time and
 /// the `once` sprite sheets. The song found at the first frame counts as started long ago.
 pub(crate) fn note_track(ui: &Ui, m: &AppModel) {
+    note_playing(ui, m);
     let key = m.current().map(|t| {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -996,6 +997,32 @@ pub(crate) fn note_track(ui: &Ui, m: &AppModel) {
     }
 }
 
+/// Run the play clock while a song plays (as the `playing` condition has it), stop it otherwise:
+/// stopped, it keeps the time played so far.
+fn note_playing(ui: &Ui, m: &AppModel) {
+    let playing = m.current().is_some()
+        && matches!(
+            m.playback,
+            PlaybackState::Playing | PlaybackState::Buffering
+        );
+    match ui.play_clock.get() {
+        (played, None) if playing => ui.play_clock.set((played, Some(Instant::now()))),
+        (played, Some(since)) if !playing => {
+            ui.play_clock
+                .set((played + since.elapsed().as_secs_f64(), None));
+        }
+        _ => {}
+    }
+}
+
+/// Seconds the play clock has run, and whether it runs now.
+fn play_clock(ui: &Ui) -> (f32, bool) {
+    match ui.play_clock.get() {
+        (played, Some(since)) => ((played + since.elapsed().as_secs_f64()) as f32, true),
+        (played, None) => (played as f32, false),
+    }
+}
+
 /// Seconds since the song playing started, when it started after the first frame.
 fn since_track_change(ui: &Ui) -> Option<f32> {
     match ui.track_change.get() {
@@ -1004,7 +1031,8 @@ fn since_track_change(ui: &Ui) -> Option<f32> {
     }
 }
 
-/// The frame of a sprite sheet to show now: looping on the clock, or once from the song's start,
+/// The frame of a sprite sheet to show now: looping on the clock (the wall clock, or the play clock
+/// that stops while paused), or once from the song's start,
 /// holding the last frame after (and before any song started while Reborn ran).
 fn sheet_frame(c: &mut Canvas, ui: &Ui, f: &Frames) -> u16 {
     let last = f.count - 1;
@@ -1020,8 +1048,15 @@ fn sheet_frame(c: &mut Canvas, ui: &Ui, f: &Frames) -> u16 {
             None => last,
         };
     }
-    let t = clock();
-    c.frame_in(next_frame_in(t, f.fps));
+    let (t, running) = if f.on_play {
+        play_clock(ui)
+    } else {
+        (clock(), true)
+    };
+    // A sheet on the play clock holds its frame while paused: no redraws for it.
+    if running {
+        c.frame_in(next_frame_in(t, f.fps));
+    }
     ((t * f.fps) as u64 % u64::from(f.count)) as u16
 }
 

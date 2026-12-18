@@ -547,6 +547,9 @@ pub struct Ui {
     /// The song last drawn (a hash of its file) and when it started, for a skin's `changing`
     /// condition and its `once` sprite sheets; no start time for the song found at the first frame.
     pub(crate) track_change: std::cell::Cell<Option<(u64, Option<Instant>)>>,
+    /// The play clock of a skin's `"clock": "playing"` sprite sheets: seconds played before, and
+    /// since when it runs while a song plays.
+    pub(crate) play_clock: std::cell::Cell<(f64, Option<Instant>)>,
     /// When the Power button reached the turn-off hold.
     pub power_hold: Option<Instant>,
     /// Fast list scrolling shows the current letter until this moment.

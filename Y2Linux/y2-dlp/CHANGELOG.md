@@ -4,6 +4,14 @@ y2-dlp has its own version (`y2_dlp/__init__.py`, shown by `y2-dlp --version` an
 `version` in `/api/status`), independent of the Y2Linux/Y2Reborn base release it is
 built on (`1.0.0-beta.9.3.70`).
 
+## Unreleased
+
+- **REBEL Area 69 (1.0)**, a new dark Now Playing skin: a 3D alien in a
+  specimen tank (lower right) turns its head while music plays and stops
+  on its frame when paused, going on from it on play; title, artist,
+  album and the time sit large on the left. Sprite sheets can now run on
+  a play clock (`"clock": "playing"`); others keep the wall clock.
+
 ## 0.2.9
 
 - **Our skins are named REBEL and every skin and view shows its version**:

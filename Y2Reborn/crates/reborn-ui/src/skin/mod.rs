@@ -670,6 +670,9 @@ pub(crate) struct Frames {
     pub fps: f32,
     pub columns: u16,
     pub once: bool,
+    /// Loops on the play clock (`"clock": "playing"`), which counts only while a song plays: it
+    /// holds its frame when paused and goes on from it. Else on the wall clock.
+    pub on_play: bool,
 }
 
 /// Where a picture or cover is, frame by frame, from each new song (`path`, `fps`): four corners

@@ -1,0 +1,2 @@
+This work is based on "Alien" (https://sketchfab.com/3d-models/alien-c8da20ee647b4bda8b164d442b13ab4a) by Willy Decarpentrie (https://sketchfab.com/skudgee) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/).
+Rendered into a room and sprite sheets by Y2Reborn/tools/assets/make_area69_images.py.
