@@ -4,7 +4,7 @@ y2-dlp has its own version (`y2_dlp/__init__.py`, shown by `y2-dlp --version` an
 `version` in `/api/status`), independent of the Y2Linux/Y2Reborn base release it is
 built on (`1.0.0-beta.9.3.70`).
 
-## Unreleased
+## 0.2.10
 
 - **REBEL Area 69 (1.0)**, a new dark Now Playing skin: a 3D alien in the
   lower right, nothing behind it but the dark lab, turns its head while music plays and stops
