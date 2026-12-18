@@ -15,10 +15,11 @@ fn chapter_reader(headless: bool) -> Option<books::ChapterReader> {
 /// What a finished library scan tells the owner. A scan the owner asked for
 /// is always answered; one the player started itself (at the start, when a
 /// card appears, after a USB transfer) speaks only to say that new songs
-/// were read.
-pub(crate) fn scan_toast(songs: u64, rescanned: u64, asked: bool) -> Option<String> {
-    if rescanned > 0 && songs > 1 {
-        return Some(match rescanned.min(songs) {
+/// were read. `added` counts files at paths the library did not hold: a
+/// re-tagged song (y2-dlp's Fix Tags with AI) is read again but is not new.
+pub(crate) fn scan_toast(songs: u64, added: u64, asked: bool) -> Option<String> {
+    if added > 0 && songs > 1 {
+        return Some(match added.min(songs) {
             1 => "1 new song added".to_owned(),
             n => format!("{n} new songs added"),
         });
@@ -1531,7 +1532,7 @@ impl MainLoop {
                     // Files that could not be read are counted on Settings →
                     // Library, not announced after every start.
                     let songs = stats.discovered.saturating_sub(stats.unreadable);
-                    if let Some(text) = scan_toast(songs, stats.rescanned, asked) {
+                    if let Some(text) = scan_toast(songs, stats.added, asked) {
                         rt.ui.flash(text);
                     }
                 }

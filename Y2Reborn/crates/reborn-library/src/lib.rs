@@ -48,6 +48,10 @@ pub struct ScanMetrics {
     pub discovered: u64,
     pub reused: u64,
     pub rescanned: u64,
+    /// Songs read whose path the library did not hold: really new files, not
+    /// changed ones (a re-tag rewrites a file; it is not a new song).
+    #[serde(default)]
+    pub added: u64,
     #[serde(default)]
     pub removed: u64,
     pub failures: u64,
@@ -99,7 +103,7 @@ enum DbCommand {
         i64,
         Vec<FileStamp>,
         bool,
-        SyncSender<Result<Vec<bool>, String>>,
+        SyncSender<Result<Vec<Seen>, String>>,
     ),
     Batch(Vec<Track>, i64, SyncSender<Result<(), String>>),
     Retain(String, i64, Vec<PathBuf>, SyncSender<Result<(), String>>),
@@ -391,17 +395,27 @@ struct FileStamp {
     metadata: Option<fs::Metadata>,
 }
 // The scanner sends at most 64 fingerprints, never a scan-wide Track map.
+/// What the library knew of a file before this scan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Seen {
+    /// Same path, size and time: the row is reused.
+    Same,
+    /// The path is in the library but the file changed (or a full rescan).
+    Changed,
+    /// The library did not hold this path.
+    New,
+}
 fn probe(
     c: &mut Connection,
     source: &str,
     files: &[FileStamp],
     reuse: bool,
-) -> Result<Vec<bool>, String> {
+) -> Result<Vec<Seen>, String> {
     if files.len() > 64 {
         return Err("scan probe exceeds batch limit".into());
     }
     if !reuse {
-        return Ok(vec![false; files.len()]);
+        return Ok(vec![Seen::New; files.len()]);
     }
     let tx = c.transaction().map_err(err)?;
     tx.execute("DELETE FROM scan_candidates", []).map_err(err)?;
@@ -422,11 +436,13 @@ fn probe(
     let ids = {
         let mut q = tx
             .prepare_cached(&format!(
-                "SELECT t.id FROM scan_candidates c LEFT JOIN tracks t ON t.source_id=?1 AND t.path=c.path AND t.size=c.size AND t.mtime=c.mtime AND t.deleted=0 AND t.metadata_revision={METADATA_REVISION} ORDER BY c.position"
+                "SELECT CASE WHEN t.size=c.size AND t.mtime=c.mtime AND t.metadata_revision={METADATA_REVISION} THEN t.id END, t.id IS NOT NULL FROM scan_candidates c LEFT JOIN tracks t ON t.source_id=?1 AND t.path=c.path AND t.deleted=0 ORDER BY c.position"
             ))
             .map_err(err)?;
         let rows = q
-            .query_map([source], |r| r.get::<_, Option<i64>>(0))
+            .query_map([source], |r| {
+                Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, bool>(1)?))
+            })
             .map_err(err)?;
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(err)?
     };
@@ -434,12 +450,19 @@ fn probe(
         let mut q = tx
             .prepare_cached("INSERT OR IGNORE INTO scan_seen VALUES(?1)")
             .map_err(err)?;
-        for id in ids.iter().flatten() {
+        for id in ids.iter().filter_map(|(id, _)| *id) {
             q.execute([id]).map_err(err)?;
         }
     }
     tx.commit().map_err(err)?;
-    Ok(ids.iter().map(Option::is_some).collect())
+    Ok(ids
+        .iter()
+        .map(|(id, known)| match (id, known) {
+            (Some(_), _) => Seen::Same,
+            (None, true) => Seen::Changed,
+            (None, false) => Seen::New,
+        })
+        .collect())
 }
 #[derive(Clone)]
 struct ScanFinish {
@@ -1194,7 +1217,7 @@ impl Database {
         token: i64,
         files: Vec<FileStamp>,
         reuse: bool,
-    ) -> Result<Vec<bool>, String> {
+    ) -> Result<Vec<Seen>, String> {
         let (tx, rx) = sync_channel(1);
         self.tx
             .send(DbCommand::Probe(source, token, files, reuse, tx))
@@ -1594,11 +1617,12 @@ impl ScanBatch<'_> {
         let mut changes = Vec::new();
         let mut retained = Vec::new();
         let mut pending = Vec::new();
-        for (file, reuse) in files.into_iter().zip(reused) {
+        let mut seens = Vec::new();
+        for (file, seen) in files.into_iter().zip(reused) {
             if self.stop.load(Ordering::Relaxed) {
                 return Err("scan cancelled".into());
             }
-            if reuse {
+            if seen == Seen::Same {
                 self.stats.reused += 1;
                 continue;
             }
@@ -1620,13 +1644,14 @@ impl ScanBatch<'_> {
                     .map_err(|e| e.to_string())?,
             );
             pending.push((file, key, path));
+            seens.push(seen);
         }
         // Tags are read on several cores; the results are applied in file order.
         let reads = read_parallel(&pending, self.workers, self.stop);
         if self.stop.load(Ordering::Relaxed) {
             return Err("scan cancelled".into());
         }
-        for ((file, key, _), read) in pending.into_iter().zip(reads) {
+        for (((file, key, _), read), seen) in pending.into_iter().zip(reads).zip(seens) {
             // A bug on one odd file makes it unreadable, not the player.
             let decoded = match read {
                 TagRead::Panicked => Ok(Decoded::Unreadable),
@@ -1635,6 +1660,9 @@ impl ScanBatch<'_> {
             match decoded? {
                 Decoded::Track(track) => {
                     self.unreadable.remove(&key);
+                    if seen == Seen::New {
+                        self.stats.added += 1;
+                    }
                     changes.push(*track);
                 }
                 Decoded::Changed => {}
@@ -3454,7 +3482,8 @@ mod ingest_regression_tests {
             )
             .unwrap()
         };
-        assert_eq!(scan().rescanned, 1);
+        let first = scan();
+        assert_eq!((first.rescanned, first.added), (1, 1), "a new song");
         let rows = || {
             db.list(Filter {
                 limit: 100,
@@ -3475,11 +3504,15 @@ mod ingest_regression_tests {
         db.execute_test_sql("DROP TRIGGER forbid_metadata_rewrite".into())
             .unwrap();
         fs::copy(fixture("metadata/tags.flac"), &file).unwrap();
-        assert_eq!(scan().rescanned, 1);
+        let edited = scan();
+        // A re-tagged file is read again but is not a new song.
+        assert_eq!((edited.rescanned, edited.added), (1, 0));
         assert_eq!(rows()[0].title, "日本語 – café");
         assert_eq!(rows()[0].id, id);
         fs::rename(&file, root.join("moved.flac")).unwrap();
-        assert!(scan().complete);
+        let moved = scan();
+        assert!(moved.complete);
+        assert_eq!(moved.added, 1, "a new path");
         assert_eq!(rows().len(), 1);
         assert!(rows()[0].path.ends_with("moved.flac"));
         fs::remove_file(root.join("moved.flac")).unwrap();
