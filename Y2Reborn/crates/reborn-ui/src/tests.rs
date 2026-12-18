@@ -10742,3 +10742,127 @@ fn fix_tags_with_ai_sits_before_edit_metadata_and_only_on_songs() {
         .iter()
         .any(|r| r.key == "ai_retag_song"));
 }
+
+/// Download Settings: Fix All Tags with AI asks first, then asks y2-dlp; Undo AI Tags is greyed
+/// out with nothing to undo; nothing starts while the daemon is offline.
+#[test]
+fn download_settings_fix_all_tags_with_ai_asks_first_and_undo_waits_for_a_run() {
+    use reborn_core::y2_dlp::Y2DlpRequest;
+    let mut ui = radios();
+    ui.y2_dlp.daemon_online = true;
+    let mut m = app(Screen::Y2DlpSettings);
+    let tracks = m.library.tracks.clone();
+    let rows = ui.rows(&m, &tracks);
+    let keys: Vec<_> = rows.iter().map(|r| r.key.as_str()).collect();
+    assert_eq!(
+        keys[3..],
+        ["confirm:ai_retag_all", "y2dlp_ai_undo"],
+        "no Cancel while nothing runs"
+    );
+    assert!(rows[3].enabled);
+    assert!(!rows[4].enabled, "nothing to undo");
+    assert_eq!(rows[4].secondary, "Nothing to undo");
+
+    assert_eq!(
+        select_key(&mut ui, &mut m, "confirm:ai_retag_all"),
+        Effect::None
+    );
+    assert_eq!(
+        m.navigation.modal,
+        Some(Modal::Confirm(reborn_core::ConfirmAction::AiRetagAll))
+    );
+    let (title, body) = ui.modal_copy(&m);
+    assert_eq!(title, "Fix All Tags with AI?");
+    assert!(body.contains("Undo AI Tags"), "{body}");
+    assert!(!crate::confirm_is_danger(
+        reborn_core::ConfirmAction::AiRetagAll
+    ));
+    // Cancel first, as on every confirmation.
+    assert_eq!(ui.model_action(&mut m, Action::Select), Effect::None);
+    assert_eq!(m.navigation.modal, None);
+    select_key(&mut ui, &mut m, "confirm:ai_retag_all");
+    ui.model_action(&mut m, Action::WheelClockwise(1));
+    assert_eq!(
+        ui.model_action(&mut m, Action::Select),
+        Effect::Y2Dlp(Y2DlpRequest::AiRetagAll)
+    );
+    assert_eq!(ui.notice, "Fixing all tags with AI...");
+
+    // A run to undo.
+    ui.y2_dlp.status.ai_retag.undo_runs = 2;
+    ui.y2_dlp.status.ai_retag.state = "done".into();
+    let rows = ui.rows(&m, &tracks);
+    assert!(rows[4].enabled);
+    assert_eq!(rows[4].secondary, "Last run");
+    assert_eq!(
+        select_key(&mut ui, &mut m, "y2dlp_ai_undo"),
+        Effect::Y2Dlp(Y2DlpRequest::AiUndo)
+    );
+
+    // Daemon offline: both rest.
+    ui.y2_dlp.daemon_online = false;
+    let rows = ui.rows(&m, &tracks);
+    assert!(!rows[3].enabled && !rows[4].enabled);
+}
+
+/// While the AI fixes tags, Download Settings shows the progress (count on the row, the line
+/// under the page) and a Cancel row; Fix All and Undo rest until it ends.
+#[test]
+fn download_settings_follow_an_ai_run_and_cancel_it() {
+    use reborn_core::y2_dlp::Y2DlpRequest;
+    let mut ui = radios();
+    ui.y2_dlp.daemon_online = true;
+    let job = &mut ui.y2_dlp.status.ai_retag;
+    job.state = "running".into();
+    job.running = true;
+    job.done = 40;
+    job.total = 312;
+    job.fixed = 31;
+    job.undo_runs = 1;
+    let mut m = app(Screen::Y2DlpSettings);
+    let tracks = m.library.tracks.clone();
+    let rows = ui.rows(&m, &tracks);
+    assert_eq!(rows.len(), 6, "a page holds at most six rows");
+    assert_eq!(rows[3].secondary, "40/312");
+    assert!(!rows[3].enabled && !rows[4].enabled);
+    assert_eq!(rows[5].key, "y2dlp_ai_cancel");
+    assert!(rows[5].enabled);
+    let page = crate::y2_dlp_ui::settings_page(&ui);
+    assert_eq!(
+        page.status.as_deref(),
+        Some("Fixing tags 40/312 · 31 fixed")
+    );
+    assert_eq!(
+        select_key(&mut ui, &mut m, "y2dlp_ai_cancel"),
+        Effect::Y2Dlp(Y2DlpRequest::AiRetagCancel)
+    );
+    // Waiting for the AI: still cancellable.
+    ui.y2_dlp.status.ai_retag.state = "waiting".into();
+    ui.y2_dlp.status.ai_retag.resume_in = 75;
+    let page = crate::y2_dlp_ui::settings_page(&ui);
+    assert_eq!(page.status.as_deref(), Some("AI is busy, going on in 1:15"));
+    assert!(page.rows[5].enabled);
+    // Stopping: Cancel rests and says so.
+    ui.y2_dlp.status.ai_retag.state = "cancelling".into();
+    let page = crate::y2_dlp_ui::settings_page(&ui);
+    assert!(!page.rows[5].enabled);
+    assert_eq!(page.rows[5].secondary, "Stopping…");
+    // An undo: no Cancel (the daemon refuses it), its count on Undo.
+    ui.y2_dlp.status.ai_retag.state = "undoing".into();
+    ui.y2_dlp.status.ai_retag.done = 3;
+    ui.y2_dlp.status.ai_retag.total = 10;
+    let page = crate::y2_dlp_ui::settings_page(&ui);
+    assert_eq!(page.rows.len(), 5);
+    assert_eq!(page.rows[3].secondary, "");
+    assert_eq!(page.rows[4].secondary, "3/10");
+    assert_eq!(page.status.as_deref(), Some("Undoing AI tags 3/10"));
+    // Ended: the usual line again.
+    ui.y2_dlp.status.ai_retag.state = "undone".into();
+    ui.y2_dlp.status.ai_retag.running = false;
+    let page = crate::y2_dlp_ui::settings_page(&ui);
+    assert_eq!(
+        page.status.as_deref(),
+        Some("Downloads always save to microSD (/media/sd).")
+    );
+    assert!(page.rows[3].enabled);
+}

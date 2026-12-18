@@ -212,16 +212,59 @@ pub(crate) fn settings_page(ui: &Ui) -> Page {
     } else {
         ver
     };
-    let rows = vec![
+    let mut rows = vec![
         Item::new("Audio Format", "y2dlp_cycle_format")
             .with_secondary(cfg.audio_format.to_uppercase()),
         Item::new("Output Folder", "y2dlp_cycle_outdir").with_secondary(cfg.output_dir.clone()),
         Item::new("Update Downloader", "y2dlp_update").with_secondary(update_note),
     ];
+    rows.extend(ai_rows(ui));
     let mut page = Page::rows(rows);
-    page.status = Some("Downloads always save to microSD (/media/sd).".into());
+    // While the AI fixes tags, the line under the page follows it.
+    page.status = Some(
+        y2_dlp::ai_progress(&ui.y2_dlp.status.ai_retag)
+            .unwrap_or_else(|| "Downloads always save to microSD (/media/sd).".into()),
+    );
     page
 }
+
+/// Download Settings' AI rows: Fix All Tags with AI (asks first), Undo AI Tags (greyed out with
+/// nothing to undo) and, while a fix runs, Cancel. Both start rows rest while a job runs.
+fn ai_rows(ui: &Ui) -> Vec<Item> {
+    let status = &ui.y2_dlp.status;
+    let job = &status.ai_retag;
+    let running = y2_dlp::ai_running(status);
+    let online = ui.y2_dlp.daemon_online;
+    let mut fix = Item::new("Fix All Tags with AI", "confirm:ai_retag_all").with_secondary(
+        if running && job.state != "undoing" && job.total > 0 {
+            format!("{}/{}", job.done, job.total)
+        } else {
+            String::new()
+        },
+    );
+    fix.enabled = online && !running;
+    let mut undo = Item::new("Undo AI Tags", AI_UNDO).with_secondary(match job.undo_runs {
+        0 => "Nothing to undo".to_owned(),
+        _ if job.state == "undoing" => format!("{}/{}", job.done, job.total),
+        _ => "Last run".to_owned(),
+    });
+    undo.enabled = online && !running && job.undo_runs > 0;
+    let mut rows = vec![fix, undo];
+    if matches!(job.state.as_str(), "running" | "waiting" | "cancelling") {
+        let mut cancel = Item::new("Cancel Fixing Tags", AI_CANCEL);
+        if job.state == "cancelling" {
+            cancel = cancel.with_secondary("Stopping…");
+            cancel.enabled = false;
+        }
+        rows.push(cancel);
+    }
+    rows
+}
+
+/// Download Settings' Undo AI Tags row.
+pub(crate) const AI_UNDO: &str = "y2dlp_ai_undo";
+/// Download Settings' Cancel row while the AI fixes tags.
+pub(crate) const AI_CANCEL: &str = "y2dlp_ai_cancel";
 
 /// The library song a finished download wrote. The daemon reports the last
 /// destination yt-dlp printed; a file renamed afterwards still matches by its
@@ -300,6 +343,11 @@ impl Ui {
                 self.flash(format!("Output: {next}"));
                 Effect::Y2Dlp(Y2DlpRequest::SetOutputDir(next.to_owned()))
             }
+            AI_UNDO => {
+                self.flash("Undoing AI tags...");
+                Effect::Y2Dlp(Y2DlpRequest::AiUndo)
+            }
+            AI_CANCEL => Effect::Y2Dlp(Y2DlpRequest::AiRetagCancel),
             "y2dlp_update" => {
                 if !self.y2_dlp.wifi_connected(self) {
                     self.flash("Connect to Wi-Fi to update the downloader");

@@ -844,6 +844,7 @@ fn confirm_action(name: &str) -> Option<ConfirmAction> {
         "forget_wifi" => ConfirmAction::ForgetAllWifi,
         "forget_bluetooth" => ConfirmAction::ForgetAllBluetooth,
         "clear_cache" => ConfirmAction::ClearCache,
+        "ai_retag_all" => ConfirmAction::AiRetagAll,
         "update_apply" | "update_cancel" | "update_rollback" | "storage_benchmark"
         | "library_benchmark" | "internal_setup" | "sd_repair" => {
             ConfirmAction::Platform(platform_task(name))
@@ -855,10 +856,14 @@ fn confirm_action(name: &str) -> Option<ConfirmAction> {
 
 /// Red (cannot be undone): everything except platform checks; erasing the old
 /// storage and repairing the SD card (it may shorten damaged files) are red.
+/// Fixing tags with AI is not: Undo AI Tags puts them back.
 pub(crate) fn confirm_is_danger(action: ConfirmAction) -> bool {
     !matches!(action, ConfirmAction::Platform(task)
         if !matches!(task, PlatformTask::InternalStorageSetup | PlatformTask::SdRepair))
-        && action != ConfirmAction::KeepButtons
+        && !matches!(
+            action,
+            ConfirmAction::KeepButtons | ConfirmAction::AiRetagAll
+        )
 }
 
 fn confirm_label(action: ConfirmAction) -> &'static str {
@@ -883,6 +888,7 @@ fn confirm_label(action: ConfirmAction) -> &'static str {
         ConfirmAction::ReportsQuestion => "Send Reports",
         ConfirmAction::LoudVolume => "Raise Volume",
         ConfirmAction::KeepButtons => "Keep",
+        ConfirmAction::AiRetagAll => "Fix All",
         ConfirmAction::Platform(_) => "Run",
     }
 }
@@ -962,6 +968,10 @@ fn confirm_copy(action: ConfirmAction) -> (&'static str, &'static str) {
         ConfirmAction::KeepButtons => (
             "Keep These Buttons?",
             "Choose Keep with the new buttons. Otherwise the old ones come back in 15 seconds.",
+        ),
+        ConfirmAction::AiRetagAll => (
+            "Fix All Tags with AI?",
+            "The AI fixes every song's tags it is sure about, about 20 seconds a song, on Wi-Fi. Undo AI Tags puts them back.",
         ),
         ConfirmAction::LoudVolume => (
             "Raise the Volume?",

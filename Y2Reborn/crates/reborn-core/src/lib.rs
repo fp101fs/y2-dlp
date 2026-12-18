@@ -775,6 +775,8 @@ pub enum ConfirmAction {
     LoudVolume,
     /// A new button layout: kept only when chosen with its own buttons.
     KeepButtons,
+    /// Fix every song's tags with the AI (y2-dlp; Undo AI Tags puts them back).
+    AiRetagAll,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

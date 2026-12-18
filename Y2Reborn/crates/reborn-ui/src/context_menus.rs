@@ -127,6 +127,10 @@ impl Ui {
                     }
                     ConfirmAction::LoudVolume => Effect::AllowLoudVolume,
                     ConfirmAction::KeepButtons => Effect::None,
+                    ConfirmAction::AiRetagAll => {
+                        self.flash("Fixing all tags with AI...");
+                        Effect::Y2Dlp(reborn_core::Y2DlpRequest::AiRetagAll)
+                    }
                 }
             }
             Some(Modal::ContextMenu) => self
